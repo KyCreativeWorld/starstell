@@ -20,6 +20,14 @@ const ANTHROPIC: ProviderInfo = {
 
 // Most providers issue keys with a recognizable prefix, so the user doesn't
 // have to pick one. Order matters: more specific prefixes come first.
+const GOOGLE: ProviderInfo = {
+  id: 'google',
+  label: 'Google Gemini',
+  modelHint: 'Default: gemini-flash-latest',
+  defaultModel: 'gemini-flash-latest',
+  endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
+};
+
 const PREFIXES: { prefix: string; info: ProviderInfo }[] = [
   { prefix: 'sk-ant-', info: ANTHROPIC },
   {
@@ -41,15 +49,9 @@ const PREFIXES: { prefix: string; info: ProviderInfo }[] = [
       endpoint: 'https://api.openai.com/v1/chat/completions',
     },
   },
-  {
-    prefix: 'AIza',
-    info: {
-      id: 'google',
-      label: 'Google Gemini',
-      modelHint: 'Required, e.g. a Gemini model name',
-      endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
-    },
-  },
+  // Legacy Gemini keys start with "AIza"; newer ones start with "AQ.".
+  { prefix: 'AIza', info: GOOGLE },
+  { prefix: 'AQ.', info: GOOGLE },
   {
     prefix: 'xai-',
     info: {
