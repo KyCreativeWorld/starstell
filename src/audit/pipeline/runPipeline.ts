@@ -333,7 +333,11 @@ async function ensureIdentity(ctx: Ctx, def: StepDef): Promise<{ identity: Ident
   const files = ctx.data.files;
 
   // 1. Field map, from the first records of each file.
-  const samples = files.map((f) => `${fileBlock(f, f.records.slice(0, 15))}\n(${f.records.length} records in this file in total)`);
+  const samples = files.map(
+    (f) =>
+      `${fileBlock(f, f.records.slice(0, 15))}\n(${f.records.length} records in this file in total)` +
+      (f.kind === 'json' && f.columns ? `\nField names in this file (use these exactly): ${f.columns.join(', ')}` : ''),
+  );
   const fm = await ask(ctx, def, 'field map', [
     task(
       def,
@@ -343,7 +347,9 @@ async function ensureIdentity(ctx: Ctx, def: StepDef): Promise<{ identity: Ident
         '{"field_map":[{"concept":"","file_id":"","fields":[""],"unit":"","transformation":"","status":"found|candidate|missing"}],' +
         '"files":[{"file_id":"F1","person_fields":[""],"team_field":null,"work_item_fields":[""]}],' +
         '"assumptions":[""],"open_questions":[""]}\n' +
-        'person_fields: the exact column names (CSV) or property names (calendar: ORGANIZER, ATTENDEE) that identify a person. ' +
+        'person_fields: the exact column names (CSV), property names (calendar: ORGANIZER, ATTENDEE) or dotted field paths ' +
+        '(JSON files: the text before "=", e.g. data.OwnerId or data.payload.headers.From) that identify a person. ' +
+        'Use the same naming for team_field and work_item_fields. ' +
         'team_field: the column naming the person\'s team, or null. work_item_fields: columns holding a project, engagement, booking or work-item code.',
     ),
     samples.join('\n\n'),
@@ -353,16 +359,34 @@ async function ensureIdentity(ctx: Ctx, def: StepDef): Promise<{ identity: Ident
   const fileFields = new Map<string, { person: string[]; team: string | null; workItem: string[] }>();
   for (const f of (fm.json.files as any[]) ?? []) {
     if (!f?.file_id) continue;
+    const file = files.find((x) => x.id === String(f.file_id));
+    // The model's names are matched to real column names leniently (case, or the last part of a dotted path).
+    const fix = (n: unknown) => (file ? resolveField(file, String(n)) : String(n));
     fileFields.set(String(f.file_id), {
-      person: Array.isArray(f.person_fields) ? f.person_fields.map(String) : [],
-      team: typeof f.team_field === 'string' ? f.team_field : null,
-      workItem: Array.isArray(f.work_item_fields) ? f.work_item_fields.map(String) : [],
+      person: Array.isArray(f.person_fields) ? f.person_fields.map(fix).filter((x: string | null): x is string => !!x) : [],
+      team: typeof f.team_field === 'string' ? fix(f.team_field) : null,
+      workItem: Array.isArray(f.work_item_fields) ? f.work_item_fields.map(fix).filter((x: string | null): x is string => !!x) : [],
     });
+  }
+
+  // If the model named no usable person columns for a table-like file, pick them by name instead.
+  for (const f of files) {
+    if (f.kind !== 'csv' && f.kind !== 'json') continue;
+    const cur = fileFields.get(f.id);
+    if (cur?.person.length) continue;
+    const guessed = guessPersonFields(f);
+    if (!guessed.length) continue;
+    fileFields.set(f.id, { person: guessed, team: cur?.team ?? null, workItem: cur?.workItem ?? [] });
   }
 
   // 2. Identities, from the distinct identifier values only (not the full records).
   const tuples = collectIdentityTuples(files, fileFields);
-  if (!tuples.length) throw new AuditRunError('Step 1 found no columns identifying people, so timelines cannot be built. Phase 1 needs a person identifier.');
+  if (!tuples.length) {
+    const seen = files
+      .map((f) => `${f.id} (${f.path}, ${f.kind}, ${f.records.length} records): person fields ${JSON.stringify(fileFields.get(f.id)?.person ?? [])}; columns ${(f.columns ?? []).slice(0, 25).join(', ') || 'none'}`)
+      .join('\n');
+    throw new AuditRunError(`Step 1 found no columns identifying people, so timelines cannot be built. Phase 1 needs a person identifier.\nWhat was read:\n${seen}`);
+  }
   const tupleText = tuples
     .map((t) => `${t.example} ${t.fields.join('/')}: ${t.values.join(' | ')}${t.team ? ` (team: ${t.team})` : ''} ×${t.count}`)
     .join('\n');
@@ -522,7 +546,7 @@ async function runTasks(ctx: Ctx, def: StepDef): Promise<Json> {
     const fields = identity.fileFields.get(f.id);
     f.records.forEach((r, i) => {
       let key = '';
-      if (f.kind === 'csv' && fields?.workItem.length) {
+      if ((f.kind === 'csv' || f.kind === 'json') && fields?.workItem.length) {
         key = fields.workItem.map((c) => r.cells?.[c] ?? '').filter(Boolean).join(' / ');
       } else if (f.kind === 'ics') {
         // Recurring meetings share a title; dates and numbers are dropped so each series groups together.
@@ -699,7 +723,7 @@ const norm = (v: string) => v.trim().toLowerCase().replace(/^mailto:/, '');
 
 /** The identifier values in one record: the mapped columns for CSV, organizer/attendees for calendars. */
 function identifiersIn(f: ReadFile, r: AuditRecord, fields?: { person: string[] }): string[] {
-  if (f.kind === 'csv') return (fields?.person ?? []).map((c) => r.cells?.[c] ?? '').filter((v) => v.trim());
+  if (f.kind === 'csv' || f.kind === 'json') return (fields?.person ?? []).map((c) => r.cells?.[c] ?? '').filter((v) => v.trim());
   if (f.kind === 'ics') {
     const out: string[] = [];
     for (const m of r.text.matchAll(/(?:ORGANIZER|ATTENDEE)([^:|]*):([^|]+)/g)) {
@@ -710,6 +734,26 @@ function identifiersIn(f: ReadFile, r: AuditRecord, fields?: { person: string[] 
     return out;
   }
   return [];
+}
+
+/** Maps a field name from the model to a real column: exact, then case-insensitive, then by the last part of a dotted path. */
+function resolveField(f: ReadFile, name: string): string | null {
+  const cols = f.columns;
+  if (!cols) return name; // calendars and text have no columns to check against
+  const n = name.trim();
+  if (cols.includes(n)) return n;
+  const lower = n.toLowerCase();
+  const ci = cols.find((c) => c.toLowerCase() === lower);
+  if (ci) return ci;
+  const bySuffix = cols.filter((c) => c.toLowerCase().endsWith(`.${lower}`) || lower.endsWith(`.${c.toLowerCase()}`));
+  return bySuffix.length === 1 ? bySuffix[0] : null;
+}
+
+const PERSON_COLUMN = /^(email|e_?mail|owner_?id|user_?id|from|to|cc|organizer|attendee|assignee|author|employee|person|member|name|salesforce_id|slack_id|github_login|jira_account_id|created_?by|modified_?by)$/i;
+
+/** Columns whose name says they hold a person (e.g. OwnerId, From, email). */
+function guessPersonFields(f: ReadFile): string[] {
+  return (f.columns ?? []).filter((c) => PERSON_COLUMN.test(c.split('.').pop() ?? c));
 }
 
 function collectIdentityTuples(files: ReadFile[], fileFields: Identity['fileFields']): Tuple[] {

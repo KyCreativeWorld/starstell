@@ -6,6 +6,7 @@
  *   F3:R12  file 3, data row 12 (CSV / TSV)
  *   F2:E4   file 2, calendar event 4 (.ics)
  *   F5:B9   file 5, text block 9 (PDF)
+ *   F4:J7   file 4, JSON record 7 (JSON Lines or a JSON array)
  *   F1:L30  file 1, line 30 (other text files)
  *
  * Records are kept separate (not one blob per file) so the audit pipeline can
@@ -26,7 +27,7 @@ export interface AuditRecord {
   handle: string;
   /** The record as the model sees it (for CSV: the raw row). */
   text: string;
-  /** CSV/TSV only: the row's cells, keyed by column name. */
+  /** CSV/TSV: the row's cells, keyed by column name. JSON: the flattened fields, keyed by dotted path. */
   cells?: Record<string, string>;
 }
 
@@ -34,10 +35,10 @@ export interface ReadFile {
   /** "F1", "F2", … — the prefix of every handle from this file. */
   id: string;
   path: string;
-  kind: 'csv' | 'ics' | 'pdf' | 'text';
+  kind: 'csv' | 'ics' | 'pdf' | 'text' | 'json';
   /** CSV/TSV only: the header row, as written. */
   header?: string;
-  /** CSV/TSV only: column names, in order. */
+  /** CSV/TSV: column names, in order. JSON: every dotted field path seen, in first-seen order. */
   columns?: string[];
   /** CSV/TSV only: the separator. */
   separator?: string;
@@ -54,7 +55,7 @@ export interface ReadResult {
   skipped: SkippedFile[];
 }
 
-const TEXT_EXT = /\.(txt|md|json|log|xml|html?)$/i;
+const TEXT_EXT = /\.(txt|md|json|jsonl|ndjson|log|xml|html?)$/i;
 const UNSUPPORTED: { re: RegExp; reason: string }[] = [
   { re: /\.(xlsx|xlsm|xls|numbers|ods)$/i, reason: 'Spreadsheet format not supported yet. Export it as CSV.' },
   { re: /\.(docx?|pages|odt|rtf)$/i, reason: 'Word documents are not supported yet. Export as PDF or text.' },
@@ -118,8 +119,110 @@ function convert(id: string, name: string, bytes: Uint8Array): Converted | null 
   if (/\.(csv|tsv)$/i.test(name)) return delimited(id, decode(bytes), /\.tsv$/i.test(name) ? '\t' : ',');
   if (/\.ics$/i.test(name)) return calendar(id, decode(bytes));
   if (/\.pdf$/i.test(name)) return { kind: 'pdf', records: pdfRecords(id, bytes) };
-  if (TEXT_EXT.test(name)) return lines(id, decode(bytes));
+  if (TEXT_EXT.test(name)) {
+    const text = decode(bytes);
+    return jsonRecords(id, text) ?? lines(id, text);
+  }
   return null;
+}
+
+/**
+ * JSON exports (JSON Lines, or a single array of objects), whatever the file
+ * extension. Returns null when the text isn't JSON records, so it falls back to
+ * plain lines. Each object becomes one record whose cells are its fields
+ * flattened to dotted paths (e.g. "data.payload.headers.From").
+ */
+function jsonRecords(id: string, text: string): Converted | null {
+  const trimmed = text.trim();
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) return null;
+
+  let objects: unknown[] | null = null;
+  if (trimmed.startsWith('[')) {
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (Array.isArray(parsed)) objects = parsed;
+    } catch {
+      // Not a single array; try JSON Lines below.
+    }
+  }
+  if (!objects) {
+    const rows = trimmed.split(/\r?\n/).filter((l) => l.trim());
+    const parsed: unknown[] = [];
+    for (const row of rows) {
+      try {
+        parsed.push(JSON.parse(row));
+      } catch {
+        // A single malformed line means this isn't JSON Lines (or is a pretty-printed object).
+        if (rows.length > 1) return null;
+        try {
+          parsed.push(JSON.parse(trimmed));
+        } catch {
+          return null;
+        }
+        break;
+      }
+    }
+    objects = parsed;
+  }
+  if (!objects.length || !objects.every((o) => o && typeof o === 'object' && !Array.isArray(o))) return null;
+
+  const columns = new Set<string>();
+  const records = objects.map((o, i) => {
+    const cells: Record<string, string> = {};
+    flatten(o, '', cells);
+    Object.keys(cells).forEach((k) => columns.add(k));
+    const text = Object.entries(cells)
+      .map(([k, v]) => `${k}=${v}`)
+      .join(' | ');
+    return { handle: `${id}:J${i + 1}`, text, cells };
+  });
+  return { kind: 'json', columns: [...columns], records };
+}
+
+function flatten(value: unknown, path: string, out: Record<string, string>) {
+  if (value === null || value === undefined) return;
+  if (Array.isArray(value)) {
+    // Name/value pair lists (e.g. Gmail headers) become keyed fields: headers.From, headers.To.
+    if (value.length && value.every((v) => v && typeof v === 'object' && 'name' in v && 'value' in v)) {
+      for (const v of value as { name: unknown; value: unknown }[]) flatten(v.value, `${path}.${String(v.name)}`, out);
+    } else {
+      value.forEach((v, i) => flatten(v, `${path}.${i}`, out));
+    }
+    return;
+  }
+  if (typeof value === 'object') {
+    for (const [k, v] of Object.entries(value)) flatten(v, path ? `${path}.${k}` : k, out);
+    return;
+  }
+  let s = String(value).replace(/\s*\r?\n\s*/g, ' ').trim();
+  // Gmail API message bodies are base64url; decode them so the text is readable.
+  if (/(^|\.)body\.data$/.test(path)) s = decodeBase64Url(s) ?? s;
+  out[path] = s;
+}
+
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+/** Decodes base64 / base64url to UTF-8 text, or null if it isn't valid base64 text. */
+function decodeBase64Url(input: string): string | null {
+  const clean = input.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+  if (!clean || /[^A-Za-z0-9+/]/.test(clean)) return null;
+  const bytes: number[] = [];
+  let buf = 0;
+  let bits = 0;
+  for (const ch of clean) {
+    buf = (buf << 6) | B64.indexOf(ch);
+    bits += 6;
+    if (bits >= 8) {
+      bits -= 8;
+      bytes.push((buf >> bits) & 0xff);
+    }
+  }
+  try {
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(bytes));
+    return text.replace(/\s*\r?\n\s*/g, ' ').trim();
+  } catch {
+    return null;
+  }
 }
 
 /** CSV/TSV: one record per data row, with its cells parsed. */
