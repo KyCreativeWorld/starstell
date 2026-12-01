@@ -1,11 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
 import { Icon, type IconName } from './Icon';
 import { ThemePicker } from './ThemePicker';
 import { AUDIT_PAGES, type AuditPage } from '../audit/auditPages';
+
+// The cyan logo without its square, so it sits directly on every theme's sidebar color.
+const LOGO = require('../../assets/logo/transparent-256.png');
 
 export type TabName = 'home' | 'report' | 'bottlenecks' | 'employees' | 'timelines' | 'solutions' | 'audit' | 'settings';
 
@@ -102,7 +105,11 @@ export function Sidebar({
         accessibilityLabel="Starstell home"
         style={styles.brand}
       >
-        <Text style={[styles.wordmark, { color: c.sidebarText }]}>S</Text>
+        <Image
+          source={LOGO}
+          style={[styles.logo, compact && styles.logoCompact]}
+          accessibilityIgnoresInvertColors
+        />
       </Pressable>
 
       {/* Scrolls when the open audit dropdown makes the list taller than the screen. */}
@@ -204,7 +211,8 @@ export function Sidebar({
 const styles = StyleSheet.create({
   bar: { height: '100%', zIndex: 5 },
   brand: { alignItems: 'center', paddingTop: 2, paddingBottom: 22 },
-  wordmark: { fontFamily: fonts.display, fontSize: 30 },
+  logo: { width: 56, height: 56 },
+  logoCompact: { width: 48, height: 48 },
   nav: { flex: 1 },
   navContent: { gap: 6, paddingBottom: 8 },
   item: { alignItems: 'center', gap: 6, borderRadius: 10, paddingTop: 12, paddingBottom: 10, paddingHorizontal: 2 },

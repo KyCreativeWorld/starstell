@@ -6,7 +6,7 @@
 // Usage: npm run build:html
 
 import { execSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -66,6 +66,20 @@ const startupGuard = `<script>
     });
   })();
 </script>`;
+
+// Images the app imports (the logo) are emitted as files under dist/assets and referenced by
+// path in the bundle. A single HTML file has no folder next to it, so swap each path for a data URI.
+const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', svg: 'image/svg+xml' };
+const assetsDir = join(distDir, 'assets');
+if (existsSync(assetsDir)) {
+  for (const rel of readdirSync(assetsDir, { recursive: true })) {
+    const type = IMAGE_TYPES[String(rel).split('.').pop().toLowerCase()];
+    if (!type || !statSync(join(assetsDir, String(rel))).isFile()) continue;
+    const uri = `data:${type};base64,${readFileSync(join(assetsDir, String(rel))).toString('base64')}`;
+    const path = `/assets/${String(rel).split('\\').join('/')}`;
+    for (let i = 0; i < scripts.length; i++) scripts[i] = scripts[i].split(path).join(uri);
+  }
+}
 
 const inlined =
   startupGuard + '\n' + scripts.map((code) => `<script>\n${code}\n</script>`).join('\n');
