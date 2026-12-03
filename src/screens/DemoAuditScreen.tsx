@@ -9,14 +9,12 @@ import { Markdown } from '../components/Markdown';
 import { type AuditFolder, FolderPickError, pickAuditFolder, releaseAuditFolder } from '../audit/folderPicker';
 import { readAuditFiles } from '../audit/readAuditFiles';
 import { AuditRunError, createModelClient } from '../audit/pipeline/modelClient';
-import { DEMO_DATA_BUDGET, demoAvailable, type DemoResult, prepareDemoData, runDemoAudit } from '../audit/demo/runDemo';
+import { DEMO_DATA_BUDGET, demoAvailable, type DemoResult, describeTrim, prepareDemoData, runDemoAudit } from '../audit/demo/runDemo';
 import type { FitResult } from '../audit/demo/trimToBudget';
 import { canDownload, downloadFiles } from '../audit/download';
 import { useAiConfig } from '../settings/AiConfigContext';
 
 const formatTime = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-const formatDay = (iso: string) =>
-  new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const kTokens = (t: number) => `${Math.round(t / 1000).toLocaleString('en-US')}K`;
 
 /**
@@ -71,7 +69,17 @@ export function DemoAuditScreen() {
       // Read it now, so the size check (and any trim notice) shows before the run.
       setChecking('Reading files…');
       const data = await readAuditFiles(picked.files, (done, total) => setChecking(`Reading files… ${done} of ${total}`));
-      if (folderRef.current === picked) setFit(prepareDemoData(data));
+      // With an AI key saved, the AI can help find dates the app can't (header and first rows of a file only).
+      let client = null;
+      try {
+        client = savedAi.apiKey.trim() ? createModelClient(savedAi.apiKey, savedAi.model) : null;
+      } catch {
+        client = null;
+      }
+      const fitted = await prepareDemoData(data, client, (m) => {
+        if (folderRef.current === picked) setChecking(m);
+      });
+      if (folderRef.current === picked) setFit(fitted);
     } catch (e) {
       setError(e instanceof FolderPickError ? e.message : "Couldn't open that folder. Try again.");
     } finally {
@@ -199,11 +207,13 @@ export function DemoAuditScreen() {
             <View style={[styles.notice, { borderColor: c.primary }]} accessibilityLiveRegion="polite">
               <Text style={[styles.noticeTitle, { color: c.text }]}>Only part of this folder will be used</Text>
               <Text style={[styles.meta, { color: c.mutedText }]}>
-                The folder has about {kTokens(fit.totalTokens)} tokens of data, and the demo can take {kTokens(DEMO_DATA_BUDGET)}. The demo
-                will look at the most recent data, {formatDay(fit.trim.keptFrom)} to {formatDay(fit.trim.keptTo)}, plus records with no date
-                such as employee lists. The {fit.trim.droppedRecords.toLocaleString('en-US')} older records, up to{' '}
-                {formatDay(fit.trim.droppedThrough)}, will be left out.
+                The folder has about {kTokens(fit.totalTokens)} tokens of data, and the demo can take {kTokens(DEMO_DATA_BUDGET)}.
               </Text>
+              {describeTrim(fit.trim).map((line) => (
+                <Text key={line} style={[styles.meta, { color: c.mutedText }]}>
+                  • {line}
+                </Text>
+              ))}
             </View>
           ) : null}
           {folder && fit && !fit.ok ? (
