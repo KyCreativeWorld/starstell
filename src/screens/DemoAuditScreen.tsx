@@ -9,11 +9,15 @@ import { Markdown } from '../components/Markdown';
 import { type AuditFolder, FolderPickError, pickAuditFolder, releaseAuditFolder } from '../audit/folderPicker';
 import { readAuditFiles } from '../audit/readAuditFiles';
 import { AuditRunError, createModelClient } from '../audit/pipeline/modelClient';
-import { demoAvailable, type DemoResult, runDemoAudit } from '../audit/demo/runDemo';
+import { DEMO_DATA_BUDGET, demoAvailable, type DemoResult, prepareDemoData, runDemoAudit } from '../audit/demo/runDemo';
+import type { FitResult } from '../audit/demo/trimToBudget';
 import { canDownload, downloadFiles } from '../audit/download';
 import { useAiConfig } from '../settings/AiConfigContext';
 
 const formatTime = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+const formatDay = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+const kTokens = (t: number) => `${Math.round(t / 1000).toLocaleString('en-US')}K`;
 
 /**
  * Demo audit: a single-pass audit of a small sample (3–5 employees, one week)
@@ -31,6 +35,9 @@ export function DemoAuditScreen() {
   const [progress, setProgress] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [result, setResult] = useState<(DemoResult & { name: string }) | null>(null);
+  /** The chosen folder, read and checked against the demo's size limit (trimmed if it was over). */
+  const [fit, setFit] = useState<FitResult | null>(null);
+  const [checking, setChecking] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const folderRef = useRef<AuditFolder | null>(null);
   useEffect(() => () => releaseAuditFolder(folderRef.current), []);
@@ -57,11 +64,19 @@ export function DemoAuditScreen() {
       releaseAuditFolder(folderRef.current);
       folderRef.current = picked;
       setFolder(picked);
+      setFit(null);
       if (!name.trim()) setName(picked.name);
+      setPicking(false);
+
+      // Read it now, so the size check (and any trim notice) shows before the run.
+      setChecking('Reading files…');
+      const data = await readAuditFiles(picked.files, (done, total) => setChecking(`Reading files… ${done} of ${total}`));
+      if (folderRef.current === picked) setFit(prepareDemoData(data));
     } catch (e) {
       setError(e instanceof FolderPickError ? e.message : "Couldn't open that folder. Try again.");
     } finally {
       setPicking(false);
+      setChecking(null);
     }
   };
 
@@ -69,11 +84,12 @@ export function DemoAuditScreen() {
     releaseAuditFolder(folderRef.current);
     folderRef.current = null;
     setFolder(null);
+    setFit(null);
     setError(null);
   };
 
   const start = async () => {
-    if (!folder) return;
+    if (!folder || !fit?.ok) return;
     const auditName = name.trim() || folder.name;
     if (!savedAi.apiKey.trim()) {
       setError('Add an AI API key in Settings before running the demo.');
@@ -92,13 +108,12 @@ export function DemoAuditScreen() {
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      setProgress('Reading files…');
-      const data = await readAuditFiles(folder.files, (done, total) => setProgress(`Reading files… ${done} of ${total}`));
-      if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      setProgress('Starting…');
       const out = await runDemoAudit({
         client,
         auditName,
-        data,
+        data: fit.data,
+        trim: fit.trim,
         signal: controller.signal,
         onProgress: setProgress,
       });
@@ -164,7 +179,7 @@ export function DemoAuditScreen() {
               </View>
               <Pressable
                 onPress={remove}
-                disabled={running}
+                disabled={running || !!checking}
                 accessibilityRole="button"
                 accessibilityLabel="Remove folder"
                 hitSlop={10}
@@ -173,7 +188,34 @@ export function DemoAuditScreen() {
                 <Icon name="close" color={c.mutedText} size={18} />
               </Pressable>
             </View>
-          ) : (
+          ) : null}
+          {folder && checking ? (
+            <View style={styles.checkingRow}>
+              <ActivityIndicator color={c.primary} size="small" />
+              <Text style={[styles.meta, { color: c.mutedText }]}>{checking}</Text>
+            </View>
+          ) : null}
+          {folder && fit?.ok && fit.trim ? (
+            <View style={[styles.notice, { borderColor: c.primary }]} accessibilityLiveRegion="polite">
+              <Text style={[styles.noticeTitle, { color: c.text }]}>Only part of this folder will be used</Text>
+              <Text style={[styles.meta, { color: c.mutedText }]}>
+                The folder has about {kTokens(fit.totalTokens)} tokens of data, and the demo can take {kTokens(DEMO_DATA_BUDGET)}. The demo
+                will look at the most recent data, {formatDay(fit.trim.keptFrom)} to {formatDay(fit.trim.keptTo)}, plus records with no date
+                such as employee lists. The {fit.trim.droppedRecords.toLocaleString('en-US')} older records, up to{' '}
+                {formatDay(fit.trim.droppedThrough)}, will be left out.
+              </Text>
+            </View>
+          ) : null}
+          {folder && fit && !fit.ok ? (
+            <View style={[styles.notice, { borderColor: c.danger }]} accessibilityLiveRegion="polite">
+              <Text style={[styles.noticeTitle, { color: c.danger }]}>This folder is too large for a demo</Text>
+              <Text style={[styles.meta, { color: c.mutedText }]}>
+                It has about {kTokens(fit.totalTokens)} tokens of data, and the demo can take {kTokens(DEMO_DATA_BUDGET)}. {fit.reason}{' '}
+                Upload 3–5 employees and one or two weeks of data, or use New audit for the full audit.
+              </Text>
+            </View>
+          ) : null}
+          {!folder ? (
             <Pressable
               onPress={choose}
               disabled={picking || running}
@@ -187,7 +229,7 @@ export function DemoAuditScreen() {
               <Icon name="folder" color={c.primary} size={36} />
               <Text style={[styles.dropTitle, { color: c.text }]}>{picking ? 'Opening…' : 'Choose a folder'}</Text>
             </Pressable>
-          )}
+          ) : null}
         </GlassCard>
 
         {error ? (
@@ -207,7 +249,7 @@ export function DemoAuditScreen() {
             <GlassButton label="Cancel" variant="ghost" onPress={cancel} />
           </>
         ) : (
-          <GlassButton label="Run demo audit" onPress={start} disabled={!folder || !demoAvailable} />
+          <GlassButton label="Run demo audit" onPress={start} disabled={!fit?.ok || !!checking || !demoAvailable} />
         )}
 
         {result ? (
@@ -269,4 +311,7 @@ const styles = StyleSheet.create({
   status: { fontFamily: fonts.body, fontSize: 14, textAlign: 'center', marginBottom: 12 },
   progressRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginBottom: 12 },
   progressText: { fontFamily: fonts.body, fontSize: 14, flexShrink: 1 },
+  checkingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
+  notice: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 4, marginTop: 12 },
+  noticeTitle: { fontFamily: fonts.body, fontSize: 14, fontWeight: '700' },
 });
