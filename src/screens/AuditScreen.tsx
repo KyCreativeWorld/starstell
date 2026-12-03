@@ -5,17 +5,21 @@ import { fonts } from '../theme/themes';
 import { GlassCard } from '../components/Glass';
 import { AUDIT_PAGES, type AuditPage } from '../audit/auditPages';
 import { NewAuditScreen } from './NewAuditScreen';
+import { DemoAuditScreen } from './DemoAuditScreen';
 import type { TabName } from '../components/Sidebar';
 
 /** Audit section: shows the audit page chosen in the sidebar dropdown. */
 export function AuditScreen({ page, onNavigate }: { page: AuditPage; onNavigate?: (tab: TabName) => void }) {
   return (
     <>
-      {/* Stays mounted so a chosen folder survives switching pages. */}
+      {/* Both stay mounted so a chosen folder or finished report survives switching pages. */}
       <View style={[styles.flex, page !== 'new' && styles.hidden]}>
         <NewAuditScreen onNavigate={onNavigate} />
       </View>
-      {page !== 'new' ? <AuditPlaceholder page={page} /> : null}
+      <View style={[styles.flex, page !== 'demo' && styles.hidden]}>
+        <DemoAuditScreen />
+      </View>
+      {page !== 'new' && page !== 'demo' ? <AuditPlaceholder page={page} /> : null}
     </>
   );
 }
