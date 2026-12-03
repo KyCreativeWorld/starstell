@@ -35,6 +35,7 @@ In **APIs & Services → Credentials → Create credentials → OAuth client ID*
 - **Application type:** Web application
 - **Authorized JavaScript origins:**
   - `https://kycreativeworld.github.io`
+  - Your Vercel address, if you deploy there, e.g. `https://starstell.vercel.app` (plus any custom domain)
   - `http://localhost:8081` (for `npm run web` during development)
 - **Redirect URIs:** leave empty.
 
@@ -44,7 +45,7 @@ Copy the **Client ID** (it ends in `.apps.googleusercontent.com`).
 
 In **Credentials → Create credentials → API key**, then edit the key:
 
-- **Application restrictions:** Websites, with `https://kycreativeworld.github.io/*` and `http://localhost:8081/*`.
+- **Application restrictions:** Websites, with `https://kycreativeworld.github.io/*`, your Vercel address (e.g. `https://starstell.vercel.app/*`) and `http://localhost:8081/*`.
 - **API restrictions:** Restrict key, then select **Google Picker API** only.
 
 Copy the key.

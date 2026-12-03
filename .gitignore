@@ -42,3 +42,6 @@ yarn-error.*
 
 # Project docs (kept local)
 project_vision.md
+
+# Vercel CLI project link
+.vercel
