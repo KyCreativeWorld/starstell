@@ -92,7 +92,7 @@ function Root() {
             </View>
           ) : null}
           <View style={[styles.root, tab !== 'audit' && styles.hidden]}>
-            <AuditScreen page={auditPage} />
+            <AuditScreen page={auditPage} onNavigate={setTab} />
           </View>
           {tab === 'settings' ? (
             <View style={styles.root}>

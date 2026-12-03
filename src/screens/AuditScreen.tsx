@@ -5,14 +5,15 @@ import { fonts } from '../theme/themes';
 import { GlassCard } from '../components/Glass';
 import { AUDIT_PAGES, type AuditPage } from '../audit/auditPages';
 import { NewAuditScreen } from './NewAuditScreen';
+import type { TabName } from '../components/Sidebar';
 
 /** Audit section: shows the audit page chosen in the sidebar dropdown. */
-export function AuditScreen({ page }: { page: AuditPage }) {
+export function AuditScreen({ page, onNavigate }: { page: AuditPage; onNavigate?: (tab: TabName) => void }) {
   return (
     <>
       {/* Stays mounted so a chosen folder survives switching pages. */}
       <View style={[styles.flex, page !== 'new' && styles.hidden]}>
-        <NewAuditScreen />
+        <NewAuditScreen onNavigate={onNavigate} />
       </View>
       {page !== 'new' ? <AuditPlaceholder page={page} /> : null}
     </>

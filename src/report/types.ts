@@ -1,4 +1,5 @@
-/** Structured data read from a Workflow Efficiency Consulting Report PDF. */
+/** Structured data read from a Workflow Efficiency Consulting Report PDF, or computed by the Starstell engine. */
+import type { EngineResult } from '../engine/types';
 
 export interface LabeledValue {
   label: string;
@@ -85,4 +86,6 @@ export interface Report {
   };
   /** Things the reader should know, e.g. data that couldn't be matched. */
   notes: string[];
+  /** Set when the report was computed by the on-device engine (src/engine), not read from a PDF. */
+  engine?: EngineResult;
 }

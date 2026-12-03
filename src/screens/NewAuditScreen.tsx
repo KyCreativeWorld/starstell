@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
@@ -16,6 +16,12 @@ import type { DriveFile, DriveFolder } from '../audit/googleDrive.types';
 import { driveFolderId, googleDriveConfigured } from '../audit/googleConfig';
 import { useAiConfig } from '../settings/AiConfigContext';
 import { useDataFolder } from '../settings/DataFolderContext';
+import { useReport } from '../report/ReportContext';
+import type { TabName } from '../components/Sidebar';
+import { findEngineFiles, readEngineFiles } from '../engine/detect';
+import { runEngine } from '../engine/runEngine';
+import { engineResultToReport } from '../engine/toReport';
+import { EngineInputError } from '../engine/types';
 
 const PREVIEW_COUNT = 8;
 
@@ -36,6 +42,8 @@ interface Finished {
   driveProblem?: string;
   /** Why the run stopped early, if it did. */
   error?: string;
+  /** Set when the on-device engine ran and its results were loaded into the report. */
+  loadedReport?: string;
 }
 
 const STATUS_LABEL: Record<StepStatus['status'], string> = {
@@ -53,7 +61,7 @@ function formatBytes(n: number): string {
 }
 
 /** Start a new audit: name it and choose the folder of files to audit. */
-export function NewAuditScreen() {
+export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => void }) {
   const { theme } = useTheme();
   const c = theme.colors;
 
@@ -66,6 +74,9 @@ export function NewAuditScreen() {
   const abortRef = useRef<AbortController | null>(null);
   const { savedAi } = useAiConfig();
   const { folderUrl } = useDataFolder();
+  const { setReport } = useReport();
+  /** The folder holds a normalized company export, so the on-device engine can run it. */
+  const engineFiles = useMemo(() => (folder ? findEngineFiles(folder.files) : null), [folder]);
 
   // Results go to the Drive data folder from Settings when Drive is set up and the link is a Drive folder.
   const driveTarget = driveAvailable && googleDriveConfigured() && driveFolderId(folderUrl) ? folderUrl : null;
@@ -113,6 +124,10 @@ export function NewAuditScreen() {
       return;
     }
     if (!folder) return;
+    if (engineFiles) {
+      await runEngineAudit(auditName);
+      return;
+    }
     if (!savedAi.apiKey.trim()) {
       setStatus({ kind: 'error', message: 'Add an AI API key in Settings before running an audit.' });
       return;
@@ -195,6 +210,70 @@ export function NewAuditScreen() {
         : !googleDriveConfigured()
           ? 'Google Drive is not set up for this app yet (see GOOGLE_DRIVE_SETUP.md).'
           : 'Set a Google Drive data folder in Settings to save results there.';
+    }
+    setFinished({ ...run });
+  };
+
+  /**
+   * Runs the Starstell engine on the device: no AI model, no upload. The result
+   * replaces the current report, and its full output can be downloaded or saved to Drive.
+   */
+  const runEngineAudit = async (auditName: string) => {
+    if (!engineFiles) return;
+    setStatus(null);
+    setFinished(null);
+    const run: Finished = { name: auditName, steps: [], phases: [] };
+    try {
+      // Sign in first, while this is still a button press: browsers block the popup later.
+      if (driveTarget) {
+        setProgress({ message: 'Signing in to Google…' });
+        await getDriveToken();
+      }
+      setProgress({ message: 'Reading files…' });
+      const files = await readEngineFiles(engineFiles);
+      const result = await runEngine(files, auditName, (message) => setProgress({ message }));
+      run.steps = result.steps.map((s) => ({
+        step: s.step,
+        phase: s.phase,
+        title: s.title,
+        status: s.status,
+        reason: s.detail,
+        prompts: 0,
+      }));
+      const report = engineResultToReport(result, `${auditName} (Starstell engine)`);
+      setReport(report);
+      run.loadedReport =
+        `Loaded into the report: ${report.bottlenecks.length} workflows for ${report.client}, ` +
+        `about $${Math.round(report.totals.annualCost ?? 0).toLocaleString('en-US')} a year in labor.`;
+
+      const outputs: DriveFile[] = [
+        { name: 'engine_result.json', mimeType: 'application/json', content: JSON.stringify(result, null, 2) },
+      ];
+      run.phases.push({ phase: 5, files: outputs, savedToDrive: false });
+      if (driveTarget) {
+        try {
+          setProgress({ message: 'Saving to Google Drive…' });
+          const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '.');
+          run.driveFolder = await createDriveFolder(driveTarget, `${auditName} — audit — ${stamp}`);
+          await uploadToDrive(run.driveFolder.id, outputs);
+          run.phases[0].savedToDrive = true;
+        } catch (e) {
+          run.driveProblem = e instanceof DriveError ? e.message : "Couldn't save to Google Drive.";
+        }
+      }
+    } catch (e) {
+      run.error =
+        e instanceof EngineInputError
+          ? `The company data has a problem: ${e.message}`
+          : e instanceof DriveError
+            ? e.message
+            : 'The audit stopped because of an unexpected error.';
+    } finally {
+      setProgress(null);
+    }
+    if (!run.steps.length) {
+      if (run.error) setStatus({ kind: 'error', message: run.error });
+      return;
     }
     setFinished({ ...run });
   };
@@ -297,6 +376,16 @@ export function NewAuditScreen() {
                 ) : null}
               </View>
 
+              {engineFiles ? (
+                <View style={[styles.engineNote, { borderColor: c.primary }]}>
+                  <Text style={[styles.engineNoteTitle, { color: c.text }]}>Starstell engine data found</Text>
+                  <Text style={[styles.meta, { color: c.mutedText }]}>
+                    This folder has {Object.keys(engineFiles).sort().join(', ')}. The audit is computed on this device with no AI
+                    model, and the results load into Dashboard, Bottlenecks and Solutions, replacing the current report.
+                  </Text>
+                </View>
+              ) : null}
+
               <GlassButton label="Choose a different folder" variant="ghost" onPress={choose} loading={picking} disabled={running} />
             </View>
           ) : (
@@ -345,7 +434,10 @@ export function NewAuditScreen() {
               </View>
             ) : null}
 
-            {finished.phases.length ? (
+            {finished.loadedReport ? (
+              <Text style={[styles.resultText, { color: c.text }]}>{finished.loadedReport}</Text>
+            ) : null}
+            {finished.phases.length && !finished.loadedReport ? (
               <Text style={[styles.resultText, { color: c.mutedText }]}>
                 Saved after {finished.phases.map((p) => `Phase ${p.phase}`).join(', ')}
                 {finished.phases.every((p) => p.savedToDrive) ? ' to Google Drive.' : '.'}
@@ -356,6 +448,9 @@ export function NewAuditScreen() {
             ) : null}
 
             <View style={styles.resultActions}>
+              {finished.loadedReport && onNavigate ? (
+                <GlassButton label="Open Dashboard" onPress={() => onNavigate('home')} style={styles.flex} />
+              ) : null}
               {finished.driveFolder ? (
                 <GlassButton
                   label="Open in Drive"
@@ -400,7 +495,9 @@ export function NewAuditScreen() {
           <>
             <GlassButton label="Start audit" onPress={start} disabled={!folder} />
             <Text style={[styles.destination, { color: c.mutedText }]}>
-              {driveTarget
+              {engineFiles
+                ? 'Runs the Starstell engine on this device. No AI key is needed.'
+                : driveTarget
                 ? 'Runs every step that has a prompt, one at a time, and saves to a new folder in your Google Drive data folder after each phase.'
                 : canDownload
                   ? 'Results can be downloaded when the audit finishes. Set a Google Drive data folder in Settings to save them there.'
@@ -462,4 +559,6 @@ const styles = StyleSheet.create({
   stepRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   stepName: { flex: 1, fontFamily: fonts.body, fontSize: 13 },
   stepState: { fontFamily: fonts.body, fontSize: 12.5, fontWeight: '600' },
+  engineNote: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 4, marginBottom: 14 },
+  engineNoteTitle: { fontFamily: fonts.body, fontSize: 14, fontWeight: '700' },
 });
