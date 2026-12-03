@@ -18,7 +18,7 @@ const formatTime = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padSta
 const kTokens = (t: number) => `${Math.round(t / 1000).toLocaleString('en-US')}K`;
 
 /**
- * Demo audit: a single-pass audit of a small sample (3–5 employees, one week)
+ * Demo audit: a single-pass audit of a small sample of almost any workplace data
  * that follows audit_process/demo_audit.md and shows the report on screen.
  */
 export function DemoAuditScreen() {
@@ -149,8 +149,8 @@ export function DemoAuditScreen() {
       <ScrollView contentContainerStyle={[styles.scroll, result && !result.blocked && styles.scrollWide]} keyboardShouldPersistTaps="handled">
         <Text style={[styles.title, { color: c.text }]}>Demo audit</Text>
         <Text style={[styles.subtitle, { color: c.mutedText }]}>
-          A quick, single-pass audit for live demos: 3–5 employees from different teams, one work week of calendar, time-entry
-          and booking exports. The report appears here in a few minutes.
+          A quick, single-pass audit for live demos. Upload almost any workplace data, even a day or two for one person, and it
+          finds bottlenecks and improvement opportunities with illustrative costs. The report appears here in a few minutes.
         </Text>
 
         {!demoAvailable ? (
@@ -172,7 +172,8 @@ export function DemoAuditScreen() {
             autoCapitalize="sentences"
           />
           <Text style={[styles.cardSubtitle, { color: c.mutedText }]}>
-            Each employee needs a team label and a job title. Include submission dates on time entries for the late-entry check.
+            Works best with calendar, time-entry and booking exports for a few people on different teams, with their team and job
+            title. Anything missing is inferred or noted in the report.
           </Text>
           {folder ? (
             <View style={[styles.folderRow, { borderColor: c.inputBorder, backgroundColor: c.inputBg }]}>
@@ -221,7 +222,7 @@ export function DemoAuditScreen() {
               <Text style={[styles.noticeTitle, { color: c.danger }]}>This folder is too large for a demo</Text>
               <Text style={[styles.meta, { color: c.mutedText }]}>
                 It has about {kTokens(fit.totalTokens)} tokens of data, and the demo can take {kTokens(DEMO_DATA_BUDGET)}. {fit.reason}{' '}
-                Upload 3–5 employees and one or two weeks of data, or use New audit for the full audit.
+                Upload a smaller sample, such as a few people over a week or less, or use New audit for the full audit.
               </Text>
             </View>
           ) : null}

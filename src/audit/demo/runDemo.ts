@@ -9,7 +9,7 @@ import { fileBlock, type ReadResult } from '../readAuditFiles';
 import { AuditRunError, estimateTokens, type ModelClient } from '../pipeline/modelClient';
 import { type AskDateColumn, type FitResult, fitToBudget, type TrimSummary } from './trimToBudget';
 
-/** Most data the demo sends in its single prompt. A demo sample (3–5 people, about a week) is far smaller. */
+/** Most data the demo sends in its single prompt. A demo sample (a few people over a week or less) is far smaller. */
 export const DEMO_DATA_BUDGET = 120_000;
 
 /** First line of the reply when the pre-flight check blocks the run. */
@@ -30,7 +30,7 @@ const OUTPUT_RULES = `## Output format (for the app that shows your reply)
 - Reply with the report only, in GitHub-flavored Markdown: # and ## headings, **bold**, bullet lists and pipe tables. No HTML, no code fences, nothing before or after the report.
 - Start with a level-1 heading naming the demo report.
 - Cite evidence with the record handles from the data (for example F3:R12) in the evidence appendix and in short source notes.
-- If Step 0 finds a blocking problem, reply with only this: a first line reading exactly "${BLOCKED_MARK}", then a short bullet list of what to fix and re-upload.`;
+- If Step 0 finds a blocking problem, reply with only this: a first line reading exactly "${BLOCKED_MARK}", then a short bullet list of what data to upload instead.`;
 
 export const demoAvailable = DEMO_PROMPT !== null;
 
@@ -132,7 +132,7 @@ export async function runDemoAudit({
     // prepareDemoData should have trimmed it already; this is the last guard.
     throw new AuditRunError(
       `This folder is too large for a demo (about ${Math.round(tokens / 1000)}K tokens; the limit is ${DEMO_DATA_BUDGET / 1000}K). ` +
-        'Upload 3–5 employees and one or two weeks of data, or use New audit for the full audit.',
+        'Upload a smaller sample, such as a few people over a week or less, or use New audit for the full audit.',
     );
   }
 
