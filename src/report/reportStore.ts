@@ -1,13 +1,16 @@
 /**
- * Picking a report PDF, reading it on the device, and remembering the result.
- * The PDF itself is never uploaded anywhere; only the parsed data is saved
+ * Picking a report (PDF or Markdown), reading it, and remembering the result.
+ * The file itself is never uploaded anywhere (only an off-layout report's text
+ * goes to the AI, to map it); only the parsed data is saved
  * (localStorage on web, a JSON file in the app's documents folder on iOS/Android).
  */
 import { Platform } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
-import { parseReportPdf, ReportParseError } from './parseReport';
-import { clearPdf, savePdf } from './pdfStore';
+import { ReportParseError } from './parseReport';
+import { clearPdf } from './pdfStore';
+import { type ImportedReport, importReport } from './importReport';
+import type { ModelClient } from '../audit/pipeline/modelClient';
 import type { Report } from './types';
 
 const WEB_KEY = 'starstell.report';
@@ -17,12 +20,20 @@ const MAX_BYTES = 40 * 1024 * 1024;
 export { ReportParseError };
 
 /**
- * Opens the system file picker and parses the chosen PDF.
- * Resolves to null if the user cancels.
+ * Opens the system file picker and reads the chosen report: a PDF or a
+ * Markdown (.md) file. Resolves to null if the user cancels. With a model
+ * client, a report in another layout is mapped into the Starstell layout by AI.
  */
-export async function pickAndParseReport(onReading?: () => void): Promise<Report | null> {
+export async function pickAndParseReport(
+  onReading?: (message?: string) => void,
+  client?: ModelClient | null,
+): Promise<ImportedReport | null> {
   const result = await DocumentPicker.getDocumentAsync({
-    type: 'application/pdf',
+    // Browsers match .md by extension (its MIME type is often blank); iOS and Android use MIME types.
+    type:
+      Platform.OS === 'web'
+        ? ['application/pdf', '.pdf', 'text/markdown', '.md', '.markdown']
+        : ['application/pdf', 'text/markdown', 'text/x-markdown', 'text/plain'],
     copyToCacheDirectory: true,
     multiple: false,
     base64: false,
@@ -30,21 +41,22 @@ export async function pickAndParseReport(onReading?: () => void): Promise<Report
   if (result.canceled || !result.assets?.length) return null;
   const asset = result.assets[0];
   if (asset.size && asset.size > MAX_BYTES) {
-    throw new ReportParseError('That PDF is larger than 40 MB. Export a smaller copy and try again.');
+    throw new ReportParseError('That file is larger than 40 MB. Export a smaller copy and try again.');
   }
-  const isPdfName = /\.pdf$/i.test(asset.name);
-  if (asset.mimeType && asset.mimeType !== 'application/pdf' && !isPdfName) {
-    throw new ReportParseError('Choose a PDF file.');
-  }
+  const isPdf = /\.pdf$/i.test(asset.name) || asset.mimeType === 'application/pdf';
+  const isMarkdown = /\.(md|markdown|txt)$/i.test(asset.name) || /markdown/.test(asset.mimeType ?? '');
+  if (!isPdf && !isMarkdown) throw new ReportParseError('Choose a PDF or a Markdown (.md) file.');
 
   onReading?.();
   const bytes = await readBytes(asset);
   // Let the "Reading…" state paint before the synchronous parse.
   await new Promise((r) => setTimeout(r, 30));
-  const report = parseReportPdf(bytes, asset.name);
-  // Only a PDF that parsed replaces the saved copy.
-  await savePdf(bytes);
-  return report;
+  return importReport(
+    isPdf
+      ? { kind: 'pdf', bytes, fileName: asset.name }
+      : { kind: 'markdown', text: new TextDecoder('utf-8').decode(bytes).replace(/^\uFEFF/, ''), fileName: asset.name },
+    { client, onProgress: onReading },
+  );
 }
 
 async function readBytes(asset: DocumentPicker.DocumentPickerAsset): Promise<Uint8Array> {

@@ -17,7 +17,7 @@ export function AuditScreen({ page, onNavigate }: { page: AuditPage; onNavigate?
         <NewAuditScreen onNavigate={onNavigate} />
       </View>
       <View style={[styles.flex, page !== 'demo' && styles.hidden]}>
-        <DemoAuditScreen />
+        <DemoAuditScreen onNavigate={onNavigate} />
       </View>
       {page !== 'new' && page !== 'demo' ? <AuditPlaceholder page={page} /> : null}
     </>

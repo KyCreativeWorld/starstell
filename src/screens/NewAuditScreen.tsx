@@ -8,7 +8,7 @@ import { Icon } from '../components/Icon';
 import { type AuditFolder, FolderPickError, pickAuditFolder, releaseAuditFolder } from '../audit/folderPicker';
 import { MAX_AUDIT_FILES } from '../audit/folderPicker.types';
 import { readAuditFiles } from '../audit/readAuditFiles';
-import { AuditRunError, createModelClient } from '../audit/pipeline/modelClient';
+import { AuditRunError, createModelClient, estimateTokens } from '../audit/pipeline/modelClient';
 import { runAuditPipeline, type StepStatus } from '../audit/pipeline/runPipeline';
 import { canDownload, downloadFiles } from '../audit/download';
 import { createDriveFolder, DriveError, driveAvailable, getDriveToken, preloadDrive, uploadToDrive } from '../audit/googleDrive';
@@ -22,6 +22,11 @@ import { findEngineFiles, readEngineFiles } from '../engine/detect';
 import { runEngine } from '../engine/runEngine';
 import { engineResultToReport } from '../engine/toReport';
 import { EngineInputError } from '../engine/types';
+import { auditResultsMarkdown } from '../audit/resultsReport';
+import { downloadMarkdown, markdownFiles, rememberReportPdf, reportBaseName } from '../report/exportReport';
+import { reportToMarkdown } from '../report/reportMarkdown';
+import { importReport } from '../report/importReport';
+import { ReportParseError } from '../report/parseReport';
 
 const PREVIEW_COUNT = 8;
 
@@ -42,8 +47,14 @@ interface Finished {
   driveProblem?: string;
   /** Why the run stopped early, if it did. */
   error?: string;
-  /** Set when the on-device engine ran and its results were loaded into the report. */
+  /** Set when the audit's report was loaded into the Report tab. */
   loadedReport?: string;
+  /** True for a run of the on-device engine. */
+  engine?: boolean;
+  /** Why the report wasn't loaded into the Report tab, if it wasn't. */
+  reportNote?: string;
+  /** The audit's report, as Markdown, for the PDF / Markdown downloads. */
+  report?: { markdown: string; title: string };
 }
 
 const STATUS_LABEL: Record<StepStatus['status'], string> = {
@@ -204,6 +215,32 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
       if (run.error) setStatus({ kind: 'error', message: run.error });
       return;
     }
+
+    // Write the results up as a report: saved with the results, and loaded into the Report tab.
+    if (run.phases.length && !controller.signal.aborted) {
+      const markdown = auditResultsMarkdown(auditName, run.phases, run.steps);
+      const title = `${auditName} audit report`;
+      run.report = { markdown, title };
+      try {
+        setProgress({ message: 'Writing the report…' });
+        await savePhase(run.phases[run.phases.length - 1].phase, markdownFiles(markdown, title));
+        if (estimateTokens(markdown.length) > 60_000) {
+          run.reportNote = 'The results are too long to map into the Report tab; download the report instead.';
+        } else {
+          const imported = await importReport(
+            { kind: 'markdown', text: markdown, fileName: `${title}.md` },
+            { client, onProgress: (message) => setProgress({ message }) },
+          );
+          setReport(imported.report);
+          run.loadedReport = `Loaded into the Report tab: ${imported.report.bottlenecks.length} bottlenecks across ${imported.report.teams.length} teams.`;
+        }
+      } catch (e) {
+        run.reportNote =
+          e instanceof ReportParseError || e instanceof AuditRunError ? e.message : "The report couldn't be loaded into the Report tab.";
+      } finally {
+        setProgress(null);
+      }
+    }
     if (!driveTarget) {
       run.driveProblem = !driveAvailable
         ? 'Saving to Google Drive works in the web version for now.'
@@ -222,7 +259,7 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
     if (!engineFiles) return;
     setStatus(null);
     setFinished(null);
-    const run: Finished = { name: auditName, steps: [], phases: [] };
+    const run: Finished = { name: auditName, steps: [], phases: [], engine: true };
     try {
       // Sign in first, while this is still a button press: browsers block the popup later.
       if (driveTarget) {
@@ -241,12 +278,15 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
         prompts: 0,
       }));
       const report = engineResultToReport(result, `${auditName} (Starstell engine)`);
+      await rememberReportPdf(report);
       setReport(report);
+      run.report = { markdown: reportToMarkdown(report), title: reportBaseName(report) };
       run.loadedReport =
         `Loaded into the report: ${report.bottlenecks.length} workflows for ${report.client}, ` +
         `about $${Math.round(report.totals.annualCost ?? 0).toLocaleString('en-US')} a year in labor.`;
 
       const outputs: DriveFile[] = [
+        ...markdownFiles(run.report.markdown, run.report.title),
         { name: 'engine_result.json', mimeType: 'application/json', content: JSON.stringify(result, null, 2) },
       ];
       run.phases.push({ phase: 5, files: outputs, savedToDrive: false });
@@ -437,9 +477,12 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
             {finished.loadedReport ? (
               <Text style={[styles.resultText, { color: c.text }]}>{finished.loadedReport}</Text>
             ) : null}
-            {finished.phases.length && !finished.loadedReport ? (
+            {finished.reportNote ? (
+              <Text style={[styles.resultText, { color: c.mutedText }]}>Not loaded into the Report tab: {finished.reportNote}</Text>
+            ) : null}
+            {finished.phases.length && !finished.engine ? (
               <Text style={[styles.resultText, { color: c.mutedText }]}>
-                Saved after {finished.phases.map((p) => `Phase ${p.phase}`).join(', ')}
+                Saved after {[...new Set(finished.phases.map((p) => p.phase))].map((n) => `Phase ${n}`).join(', ')}
                 {finished.phases.every((p) => p.savedToDrive) ? ' to Google Drive.' : '.'}
               </Text>
             ) : null}
@@ -448,8 +491,26 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
             ) : null}
 
             <View style={styles.resultActions}>
+              {finished.report && canDownload ? (
+                <>
+                  <GlassButton
+                    label="Download report (PDF)"
+                    onPress={() => downloadMarkdown(finished.report!.markdown, finished.report!.title, 'pdf')}
+                    style={styles.flex}
+                  />
+                  <GlassButton
+                    label="Markdown"
+                    variant="ghost"
+                    onPress={() => downloadMarkdown(finished.report!.markdown, finished.report!.title, 'md')}
+                    style={styles.flex}
+                  />
+                </>
+              ) : null}
               {finished.loadedReport && onNavigate ? (
-                <GlassButton label="Open Dashboard" onPress={() => onNavigate('home')} style={styles.flex} />
+                <>
+                  <GlassButton label="Open Report" variant="ghost" onPress={() => onNavigate('report')} style={styles.flex} />
+                  <GlassButton label="Open Dashboard" variant="ghost" onPress={() => onNavigate('home')} style={styles.flex} />
+                </>
               ) : null}
               {finished.driveFolder ? (
                 <GlassButton
@@ -463,7 +524,7 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
               ) : null}
               {canDownload && finished.phases.length ? (
                 <GlassButton
-                  label="Download results"
+                  label="Download all results"
                   variant="ghost"
                   onPress={() => downloadFiles(finished.phases.flatMap((p) => p.files), finished.name)}
                   style={styles.flex}

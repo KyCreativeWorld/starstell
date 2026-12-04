@@ -16,7 +16,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
-import { Reflection } from '../components/Glass';
+import { GlassButton, GlassCard, Reflection } from '../components/Glass';
 import { sidebarWidthFor, type TabName } from '../components/Sidebar';
 import { useReport } from '../report/ReportContext';
 import {
@@ -77,7 +77,7 @@ type DragHandlers = {
 export function DashboardScreen({ onNavigate }: { onNavigate: (tab: TabName) => void }) {
   const { theme } = useTheme();
   const c = theme.colors;
-  const { report } = useReport();
+  const { report, loaded } = useReport();
   const { layout, setLayout } = useDashboardLayout();
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -193,6 +193,28 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (tab: TabName) => 
   const subtitle = report
     ? [report.client ?? report.title, report.reportDate].filter(Boolean).join(' · ') || report.fileName
     : 'Key numbers from your report, at a glance.';
+
+  // No report yet: say so, and point to the two ways to get one, instead of a grid of empty cards.
+  if (loaded && !report) {
+    return (
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <Text style={[styles.title, { color: c.text }]}>Dashboard</Text>
+        <Text style={[styles.subtitle, { color: c.mutedText }]}>Key numbers from your report, at a glance.</Text>
+        <GlassCard style={styles.emptyCard}>
+          <Text style={[styles.emptyIcon, { color: c.primary }]}>✦</Text>
+          <Text style={[styles.emptyTitle, { color: c.text }]}>No report loaded yet</Text>
+          <Text style={[styles.emptyBody, { color: c.mutedText }]}>
+            The dashboard fills in from a report. Upload a consulting report (PDF or Markdown), or run an audit on your
+            company’s data and its report loads here automatically.
+          </Text>
+          <View style={styles.emptyActions}>
+            <GlassButton label="Upload a report" onPress={() => onNavigate('report')} style={styles.emptyButton} />
+            <GlassButton label="Start an audit" variant="ghost" onPress={() => onNavigate('audit')} style={styles.emptyButton} />
+          </View>
+        </GlassCard>
+      </ScrollView>
+    );
+  }
 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -485,6 +507,12 @@ const styles = StyleSheet.create({
   },
   title: { fontFamily: fonts.display, fontSize: 32, letterSpacing: 1 },
   subtitle: { fontFamily: fonts.body, fontSize: 14, marginTop: 4, marginBottom: 20 },
+  emptyCard: { alignItems: 'center', paddingVertical: 36, paddingHorizontal: 24, maxWidth: 560, width: '100%', alignSelf: 'center', marginTop: 24 },
+  emptyIcon: { fontSize: 32 },
+  emptyTitle: { fontFamily: fonts.display, fontSize: 28, marginTop: 6, textAlign: 'center' },
+  emptyBody: { fontFamily: fonts.body, fontSize: 14.5, lineHeight: 21, textAlign: 'center', marginTop: 10, maxWidth: 440 },
+  emptyActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12, marginTop: 22 },
+  emptyButton: { minWidth: 170 },
   // Cards are absolutely positioned on the grid; its height is set from the rows used.
   grid: { position: 'relative' },
   cardFill: { flex: 1 },

@@ -145,10 +145,13 @@ export async function createDriveFolder(parentFolderUrl: string, name: string): 
 export async function uploadToDrive(folderId: string, files: DriveFile[]): Promise<void> {
   for (const f of files) {
     const boundary = `starstell-${Math.random().toString(36).slice(2)}`;
-    const body =
+    const text = typeof f.content === 'string';
+    const head =
       `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n` +
       `${JSON.stringify({ name: f.name, mimeType: f.mimeType, parents: [folderId] })}\r\n` +
-      `--${boundary}\r\nContent-Type: ${f.mimeType}; charset=UTF-8\r\n\r\n${f.content}\r\n--${boundary}--`;
+      `--${boundary}\r\nContent-Type: ${f.mimeType}${text ? '; charset=UTF-8' : ''}\r\n\r\n`;
+    // Binary files (PDFs) go in as bytes; a Blob keeps them intact.
+    const body = new Blob([head, f.content as BlobPart, `\r\n--${boundary}--`]);
     await driveFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id&supportsAllDrives=true', {
       method: 'POST',
       headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },

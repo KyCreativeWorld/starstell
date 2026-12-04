@@ -48,7 +48,7 @@ export function NoPdf({ onReplace, busy }: { onReplace: () => void; busy: boolea
       <Text style={[styles.body, { color: c.mutedText }]}>
         This report was opened before Starstell kept a copy of the PDF. Choose the PDF again to view it here.
       </Text>
-      <GlassButton label="Choose PDF" onPress={onReplace} loading={busy} style={styles.button} />
+      <GlassButton label="Choose PDF or Markdown" onPress={onReplace} loading={busy} style={styles.button} />
     </View>
   );
 }

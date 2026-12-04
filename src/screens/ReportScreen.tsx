@@ -21,6 +21,8 @@ import { PdfView } from '../components/PdfView';
 import { VisualPicker, type ReportVisual } from '../components/VisualPicker';
 import { useReport } from '../report/ReportContext';
 import { pickAndParseReport, ReportParseError } from '../report/reportStore';
+import { AuditRunError, createModelClient } from '../audit/pipeline/modelClient';
+import { useAiConfig } from '../settings/AiConfigContext';
 import { DEFAULT_FILTERS, filtersActive, matchesFilters, type ReportFilters } from '../report/filters';
 import type { Report } from '../report/types';
 
@@ -46,6 +48,8 @@ export function ReportScreen({ active, focus }: { active: boolean; focus?: Repor
   const c = theme.colors;
   const { report, loaded, setReport, clearReport } = useReport();
   const [reading, setReading] = useState(false);
+  const [readingMessage, setReadingMessage] = useState<string | null>(null);
+  const { savedAi } = useAiConfig();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -75,17 +79,30 @@ export function ReportScreen({ active, focus }: { active: boolean; focus?: Repor
     setError(null);
     setBusy(true);
     try {
-      const parsed = await pickAndParseReport(() => setReading(true));
-      if (parsed) setReport(parsed);
+      // With an AI key saved, a report in another layout can be mapped into this one.
+      let client = null;
+      try {
+        client = savedAi.apiKey.trim() ? createModelClient(savedAi.apiKey, savedAi.model) : null;
+      } catch {
+        client = null;
+      }
+      const imported = await pickAndParseReport((message) => {
+        setReading(true);
+        if (message) setReadingMessage(message);
+      }, client);
+      if (imported) setReport(imported.report);
     } catch (e) {
       setError(
         e instanceof ReportParseError
           ? e.message
-          : "Couldn't read that PDF. Make sure it's a Workflow Efficiency Consulting Report exported as a PDF.",
+          : e instanceof AuditRunError
+            ? e.message
+            : "Couldn't read that file. Make sure it's a consulting report saved as a PDF or a Markdown (.md) file.",
       );
     } finally {
       setBusy(false);
       setReading(false);
+      setReadingMessage(null);
     }
   };
 
@@ -104,12 +121,12 @@ export function ReportScreen({ active, focus }: { active: boolean; focus?: Repor
           <Text style={[styles.uploadIcon, { color: c.primary }]}>✦</Text>
           <Text style={[styles.uploadTitle, { color: c.text }]}>Map a consulting report</Text>
           <Text style={[styles.uploadBody, { color: c.text }]}>
-            {"Upload a Workflow Efficiency Consulting Report (PDF). Starstell turns it into a constellation: " +
+            {"Upload a consulting report as a PDF or a Markdown (.md) file. Starstell turns it into a constellation: " +
               "each cluster is a team and each star is one of its bottlenecks. Tap a cluster to see that " +
               "team's bottlenecks and solution options."}
           </Text>
           <GlassButton
-            label={reading ? 'Reading report…' : 'Choose PDF'}
+            label={reading ? (readingMessage ?? 'Reading report…') : 'Choose PDF or Markdown'}
             onPress={choosePdf}
             loading={busy}
             style={styles.uploadButton}
@@ -120,8 +137,9 @@ export function ReportScreen({ active, focus }: { active: boolean; focus?: Repor
             </Text>
           ) : null}
           <Text style={[styles.fine, { color: c.mutedText }]}>
-            {"The PDF is read on this device and is not uploaded anywhere. Starstell looks for the template's " +
-              '"All bottlenecks measured" and "Time impact by department" tables and the "Bottleneck" sections.'}
+            {"The file is read on this device. Starstell looks for the template's " +
+              '"All bottlenecks measured" and "Time impact by department" tables and the "Bottleneck" sections. ' +
+              "A report in another layout, such as a demo audit's, is sent to the AI from Settings to map it."}
           </Text>
         </GlassCard>
       </ScrollView>
@@ -229,7 +247,7 @@ function ReportView({
     />
   ) : null;
 
-  const title = report.client ?? report.title ?? report.fileName.replace(/\.pdf$/i, '');
+  const title = report.client ?? report.title ?? report.fileName.replace(/\.(pdf|md|markdown)$/i, '');
   // The details panel covers the top controls in the visual views.
   const showTopBar = visual === 'pdf' || !selection;
 

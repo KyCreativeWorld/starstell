@@ -9,7 +9,7 @@ export function downloadFiles(files: DriveFile[], prefix: string): void {
   if (!canDownload) return;
   const safe = prefix.replace(/[^\w.-]+/g, '_').slice(0, 60);
   for (const f of files) {
-    const url = URL.createObjectURL(new Blob([f.content], { type: f.mimeType }));
+    const url = URL.createObjectURL(new Blob([f.content as BlobPart], { type: f.mimeType }));
     const a = document.createElement('a');
     a.href = url;
     a.download = `${safe}_${f.name}`;

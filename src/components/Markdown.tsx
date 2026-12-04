@@ -2,134 +2,27 @@ import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
+import { inlineRuns, parseMarkdown } from '../report/markdown/markdown';
 
 /**
- * A small Markdown renderer for model-written reports: headings, paragraphs,
- * bullet and numbered lists, pipe tables, block quotes, rules, and inline
- * **bold**, *italic* and `code`. Anything else shows as plain text.
+ * A small Markdown renderer for model-written reports (parser in
+ * report/markdown/markdown.ts). Anything it doesn't know shows as plain text.
  */
 
-type Block =
-  | { kind: 'heading'; level: number; text: string }
-  | { kind: 'para'; text: string }
-  | { kind: 'list'; ordered: boolean; items: { text: string; depth: number; marker: string }[] }
-  | { kind: 'table'; header: string[]; rows: string[][] }
-  | { kind: 'quote'; text: string }
-  | { kind: 'rule' };
-
-const splitRow = (line: string) =>
-  line
-    .trim()
-    .replace(/^\|/, '')
-    .replace(/\|$/, '')
-    .replace(/\\\|/g, '\u0000')
-    .split('|')
-    .map((c) => c.trim().replace(/\u0000/g, '|'));
-
-const isTableDivider = (line: string) => /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(line);
-const LIST_ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/;
-
-export function parseMarkdown(src: string): Block[] {
-  const lines = src.replace(/\r\n?/g, '\n').split('\n');
-  const blocks: Block[] = [];
-  let i = 0;
-  while (i < lines.length) {
-    const line = lines[i];
-    if (!line.trim() || /^\s*```/.test(line) || /^\s*<\/?(details|summary)\b/i.test(line)) {
-      i++;
-      continue;
-    }
-    const h = line.match(/^\s*(#{1,6})\s+(.*?)\s*#*\s*$/);
-    if (h) {
-      blocks.push({ kind: 'heading', level: h[1].length, text: h[2] });
-      i++;
-      continue;
-    }
-    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
-      blocks.push({ kind: 'rule' });
-      i++;
-      continue;
-    }
-    if (line.includes('|') && i + 1 < lines.length && isTableDivider(lines[i + 1])) {
-      const header = splitRow(line);
-      const rows: string[][] = [];
-      i += 2;
-      while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push(splitRow(lines[i++]));
-      blocks.push({ kind: 'table', header, rows });
-      continue;
-    }
-    if (/^\s*>/.test(line)) {
-      const parts: string[] = [];
-      while (i < lines.length && /^\s*>/.test(lines[i])) parts.push(lines[i++].replace(/^\s*>\s?/, ''));
-      blocks.push({ kind: 'quote', text: parts.join(' ') });
-      continue;
-    }
-    if (LIST_ITEM.test(line)) {
-      const first = line.match(LIST_ITEM)!;
-      const ordered = /\d/.test(first[2]);
-      const items: { text: string; depth: number; marker: string }[] = [];
-      while (i < lines.length) {
-        const m = lines[i].match(LIST_ITEM);
-        if (m && !m[1] && /\d/.test(m[2]) !== ordered) break;
-        if (m) {
-          items.push({ text: m[3], depth: Math.min(3, Math.floor(m[1].replace(/\t/g, '  ').length / 2)), marker: m[2] });
-        } else if (lines[i].trim() && /^\s{2,}/.test(lines[i]) && items.length) {
-          items[items.length - 1].text += ` ${lines[i].trim()}`;
-        } else break;
-        i++;
-      }
-      blocks.push({ kind: 'list', ordered, items });
-      continue;
-    }
-    const parts: string[] = [];
-    while (
-      i < lines.length &&
-      lines[i].trim() &&
-      !/^\s*(#{1,6}\s|>|```)/.test(lines[i]) &&
-      !LIST_ITEM.test(lines[i]) &&
-      !(lines[i].includes('|') && i + 1 < lines.length && isTableDivider(lines[i + 1]))
-    ) {
-      parts.push(lines[i++].trim());
-    }
-    blocks.push({ kind: 'para', text: parts.join(' ') });
-  }
-  return blocks;
-}
-
-/** Inline **bold**, *italic* / _italic_ and `code`, as nested Text. */
-function Inline({ text, color, codeBg }: { text: string; color: string; codeBg: string }) {
-  const out: React.ReactNode[] = [];
-  // Bold first (alternatives are tried in order); single-* italics only, so snake_case stays plain.
-  const re = /(\*\*|__)(.+?)\1|`([^`]+)`|\*(?![\s*])([^*]+?)\*/g;
-  let last = 0;
-  let m: RegExpExecArray | null;
-  let k = 0;
-  const clean = (s: string) => s.replace(/<br\s*\/?>/gi, ' ').replace(/\\([*_`|#])/g, '$1');
-  while ((m = re.exec(text))) {
-    if (m.index > last) out.push(clean(text.slice(last, m.index)));
-    if (m[2] !== undefined) {
-      out.push(
-        <Text key={k++} style={styles.bold}>
-          <Inline text={m[2]} color={color} codeBg={codeBg} />
-        </Text>,
-      );
-    } else if (m[3] !== undefined) {
-      out.push(
-        <Text key={k++} style={[styles.code, { backgroundColor: codeBg }]}>
-          {m[3]}
-        </Text>,
-      );
-    } else {
-      out.push(
-        <Text key={k++} style={styles.italic}>
-          {clean(m[4])}
-        </Text>,
-      );
-    }
-    last = re.lastIndex;
-  }
-  if (last < text.length) out.push(clean(text.slice(last)));
-  return <>{out}</>;
+/** Inline **bold**, *italic* and `code`, as nested Text. */
+function Inline({ text, codeBg }: { text: string; color: string; codeBg: string }) {
+  return (
+    <>
+      {inlineRuns(text).map((r, k) => (
+        <Text
+          key={k}
+          style={[r.bold && styles.bold, r.italic && styles.italic, r.code && [styles.code, { backgroundColor: codeBg }]]}
+        >
+          {r.text}
+        </Text>
+      ))}
+    </>
+  );
 }
 
 export function Markdown({ source }: { source: string }) {

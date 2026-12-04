@@ -11,7 +11,12 @@ import { readAuditFiles } from '../audit/readAuditFiles';
 import { AuditRunError, createModelClient } from '../audit/pipeline/modelClient';
 import { DEMO_DATA_BUDGET, demoAvailable, type DemoResult, describeTrim, prepareDemoData, runDemoAudit } from '../audit/demo/runDemo';
 import type { FitResult } from '../audit/demo/trimToBudget';
-import { canDownload, downloadFiles } from '../audit/download';
+import { canDownload } from '../audit/download';
+import { downloadMarkdown } from '../report/exportReport';
+import { importReport } from '../report/importReport';
+import { ReportParseError } from '../report/parseReport';
+import { useReport } from '../report/ReportContext';
+import type { TabName } from '../components/Sidebar';
 import { useAiConfig } from '../settings/AiConfigContext';
 
 const formatTime = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
@@ -21,10 +26,13 @@ const kTokens = (t: number) => `${Math.round(t / 1000).toLocaleString('en-US')}K
  * Demo audit: a single-pass audit of a small sample of almost any workplace data
  * that follows audit_process/demo_audit.md and shows the report on screen.
  */
-export function DemoAuditScreen() {
+export function DemoAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => void }) {
   const { theme } = useTheme();
   const c = theme.colors;
   const { savedAi } = useAiConfig();
+  const { setReport } = useReport();
+  /** Whether the demo's report was loaded into the Report tab, or why not. */
+  const [loadNote, setLoadNote] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [name, setName] = useState('');
   const [folder, setFolder] = useState<AuditFolder | null>(null);
@@ -112,6 +120,7 @@ export function DemoAuditScreen() {
     }
     setError(null);
     setResult(null);
+    setLoadNote(null);
     setElapsed(0);
     const controller = new AbortController();
     abortRef.current = controller;
@@ -126,6 +135,27 @@ export function DemoAuditScreen() {
         onProgress: setProgress,
       });
       setResult({ ...out, name: auditName });
+      // Load the report into the Report tab (the AI maps it into the report layout).
+      if (!out.blocked && !controller.signal.aborted) {
+        try {
+          const imported = await importReport(
+            { kind: 'markdown', text: out.markdown, fileName: `${auditName} demo report.md` },
+            { client, onProgress: setProgress, signal: controller.signal },
+          );
+          setReport(imported.report);
+          setLoadNote({
+            ok: true,
+            text: `Loaded into the Report tab: ${imported.report.bottlenecks.length} bottlenecks across ${imported.report.teams.length} teams.`,
+          });
+        } catch (e) {
+          setLoadNote({
+            ok: false,
+            text: `Not loaded into the Report tab: ${
+              e instanceof ReportParseError || e instanceof AuditRunError ? e.message : 'the report could not be read.'
+            }`,
+          });
+        }
+      }
     } catch (e) {
       setError(
         controller.signal.aborted
@@ -271,15 +301,29 @@ export function DemoAuditScreen() {
             <View style={styles.report}>
               <Markdown source={result.markdown} />
             </View>
-            {canDownload ? (
-              <GlassButton
-                label="Download report"
-                variant="ghost"
-                onPress={() =>
-                  downloadFiles([{ name: 'demo_report.md', mimeType: 'text/markdown', content: result.markdown }], result.name)
-                }
-              />
+            {loadNote ? (
+              <Text style={[styles.meta, styles.loadNote, { color: loadNote.ok ? c.text : c.mutedText }]}>{loadNote.text}</Text>
             ) : null}
+            <View style={styles.actions}>
+              {canDownload ? (
+                <>
+                  <GlassButton
+                    label="Download PDF"
+                    onPress={() => downloadMarkdown(result.markdown, `${result.name} demo report`, 'pdf')}
+                    style={styles.flex}
+                  />
+                  <GlassButton
+                    label="Markdown"
+                    variant="ghost"
+                    onPress={() => downloadMarkdown(result.markdown, `${result.name} demo report`, 'md')}
+                    style={styles.flex}
+                  />
+                </>
+              ) : null}
+              {loadNote?.ok && onNavigate ? (
+                <GlassButton label="Open Report" variant="ghost" onPress={() => onNavigate('report')} style={styles.flex} />
+              ) : null}
+            </View>
           </GlassCard>
         ) : null}
       </ScrollView>
@@ -322,6 +366,8 @@ const styles = StyleSheet.create({
   status: { fontFamily: fonts.body, fontSize: 14, textAlign: 'center', marginBottom: 12 },
   progressRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginBottom: 12 },
   progressText: { fontFamily: fonts.body, fontSize: 14, flexShrink: 1 },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  loadNote: { marginBottom: 12 },
   checkingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
   notice: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 4, marginTop: 12 },
   noticeTitle: { fontFamily: fonts.body, fontSize: 14, fontWeight: '700' },
