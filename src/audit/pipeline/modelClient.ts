@@ -13,6 +13,20 @@ import { describeAnthropicError, FALLBACK_MODELS } from '../../chatClient';
 
 export class AuditRunError extends Error {}
 
+/**
+ * A failure that should pass on its own: the connection dropped (the computer
+ * slept, Wi-Fi went down) or the provider stayed busy through the client's own
+ * retries. The audit waits and tries again instead of stopping.
+ */
+export class TemporaryError extends AuditRunError {
+  constructor(
+    message: string,
+    readonly kind: 'connection' | 'busy',
+  ) {
+    super(message);
+  }
+}
+
 /** Rough tokens from characters. Errs high, so size checks err safe. */
 export const estimateTokens = (chars: number) => Math.ceil(chars / 3);
 
@@ -92,7 +106,13 @@ async function callAnthropic(
     final = await stream.finalMessage();
   } catch (e) {
     if (signal?.aborted) throw e;
-    throw new AuditRunError(describeAnthropicError(e, model));
+    const message = describeAnthropicError(e, model);
+    // A dropped connection, or a network error mid-stream (not an API error).
+    if (e instanceof Anthropic.APIConnectionError || !(e instanceof Anthropic.APIError)) throw new TemporaryError(message, 'connection');
+    if (e instanceof Anthropic.RateLimitError || e instanceof Anthropic.InternalServerError || e.status === 529) {
+      throw new TemporaryError(message, 'busy');
+    }
+    throw new AuditRunError(message);
   }
   if (final.stop_reason === 'refusal') throw new AuditRunError('The model declined to process this data.');
 
@@ -154,8 +174,9 @@ async function callOpenAICompatible(
         await sleep(2000 * 2 ** attempt, signal);
         continue;
       }
-      throw new AuditRunError(
+      throw new TemporaryError(
         `Couldn't reach ${provider.label}. Check your connection; some providers also block requests made directly from a web page.`,
+        'connection',
       );
     }
     if (res.ok) break;
@@ -171,10 +192,17 @@ async function callOpenAICompatible(
       await sleep(after > 0 ? after * 1000 : 2000 * 2 ** attempt, signal);
       continue;
     }
-    throw new AuditRunError(describeHttpError(provider, res.status, detail));
+    const message = describeHttpError(provider, res.status, detail);
+    throw RETRYABLE.has(res.status) ? new TemporaryError(message, 'busy') : new AuditRunError(message);
   }
 
-  const reply = await readChatStream(res!, (n) => onChars?.(n));
+  let reply: ChatReply;
+  try {
+    reply = await readChatStream(res!, (n) => onChars?.(n));
+  } catch (e) {
+    if (signal?.aborted || e instanceof AuditRunError) throw e;
+    throw new TemporaryError(`The connection to ${provider.label} dropped mid-reply.`, 'connection');
+  }
   const text = reply.text.trim();
   if (!text && reply.refusal) throw new AuditRunError(`The model declined to process this data: ${reply.refusal}`);
   if (reply.finishReason === 'content_filter') throw new AuditRunError(`${provider.label} stopped the reply with its content filter.`);

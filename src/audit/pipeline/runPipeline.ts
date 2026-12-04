@@ -15,7 +15,9 @@
  *
  * Steps without a prompt file are skipped (see steps.ts). Real names and emails
  * found by Step 1 are replaced by person IDs before data is sent to later
- * prompts, and the identity mapping itself is never saved.
+ * prompts, and the identity mapping itself is never saved with the results.
+ * (To let an audit resume, the app keeps every AI reply on this device until the
+ * audit finishes or is discarded; see checkpoint.ts.)
  */
 import type { DriveFile } from '../googleDrive.types';
 import { type AuditRecord, fileBlock, type ReadFile, type ReadResult } from '../readAuditFiles';

@@ -37,6 +37,17 @@ import { downloadMarkdown, markdownFiles, rememberReportPdf, reportBaseName } fr
 import { reportToMarkdown } from '../report/reportMarkdown';
 import { importReport } from '../report/importReport';
 import { ReportParseError } from '../report/parseReport';
+import {
+  type AuditCheckpoint,
+  clearCheckpoint,
+  folderFingerprint,
+  loadCheckpoint,
+  newCheckpoint,
+  resumableClient,
+  saveCheckpoint,
+} from '../audit/pipeline/checkpoint';
+import { useRunGuard } from '../audit/useRunGuard';
+import { detectProvider } from '../aiProvider';
 
 const PREVIEW_COUNT = 8;
 
@@ -65,6 +76,8 @@ interface Finished {
   reportNote?: string;
   /** The audit's report, as Markdown, for the PDF / Markdown downloads. */
   report?: { markdown: string; title: string };
+  /** True when the run's progress is saved on this device, so it can be resumed. */
+  resumable?: boolean;
 }
 
 function formatBytes(n: number): string {
@@ -92,6 +105,10 @@ export function NewAuditScreen({
   const [status, setStatus] = useState<Status>(null);
   const [progress, setProgress] = useState<Progress>(null);
   const [finished, setFinished] = useState<Finished | null>(null);
+  /** An AI audit that stopped before finishing, saved on this device so it can be resumed. */
+  const [paused, setPaused] = useState<AuditCheckpoint | null>(null);
+  /** Why a running audit is waiting (connection lost, provider busy), if it is. */
+  const [waiting, setWaiting] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const { savedAi } = useAiConfig();
   const { folderUrl } = useDataFolder();
@@ -104,6 +121,19 @@ export function NewAuditScreen({
   // Results go to the Drive data folder from Settings when Drive is set up and the link is a Drive folder.
   const driveTarget = driveAvailable && googleDriveConfigured() && driveFolderId(folderUrl) ? folderUrl : null;
   useEffect(() => preloadDrive(), []);
+
+  // An audit paused (or cut off by the app closing or the computer shutting down) waits here to be resumed.
+  useEffect(() => {
+    let live = true;
+    void loadCheckpoint().then((cp) => {
+      if (!live || !cp) return;
+      setPaused(cp);
+      toast(`The audit “${cp.auditName}” is paused. Resume it from New audit.`);
+    });
+    return () => {
+      live = false;
+    };
+  }, [toast]);
 
   // Free web blob URLs when the folder is replaced or the screen goes away.
   const folderRef = useRef<AuditFolder | null>(null);
@@ -146,14 +176,15 @@ export function NewAuditScreen({
     setStatus(null);
   };
 
-  const start = async () => {
-    const auditName = name.trim();
+  /** Starts an audit, or resumes the paused one (`resume`) over the same folder. */
+  const start = async (resume?: AuditCheckpoint) => {
+    const auditName = resume ? resume.auditName : name.trim();
     if (!auditName) {
       setStatus({ kind: 'error', message: 'Give the audit a name.' });
       return;
     }
     if (!folder) return;
-    if (engineFiles) {
+    if (engineFiles && !resume) {
       await runEngineAudit(auditName);
       return;
     }
@@ -170,24 +201,52 @@ export function NewAuditScreen({
     }
     setStatus(null);
     setFinished(null);
-    const startedAt = new Date();
+    if (resume) setName(auditName);
+    const startedAt = resume ? new Date(resume.startedAt) : new Date();
     let readData: ReadResult | undefined;
     const controller = new AbortController();
     abortRef.current = controller;
     const run: Finished = { name: auditName, steps: [], phases: [] };
 
+    // Progress is saved on this device after every AI reply, so the audit can be resumed if it stops.
+    // A new audit replaces any paused one.
+    const cp: AuditCheckpoint = resume
+      ? { ...resume, stoppedBecause: undefined }
+      : newCheckpoint({ auditName, startedAt, client, folderName: folder.name, files: folder.files });
+    let checkpointSaved = true;
+    const persist = async () => {
+      checkpointSaved = (await saveCheckpoint(cp)) && checkpointSaved;
+    };
+    await persist();
+    setPaused(null);
+    const aiClient = resumableClient(client, cp, {
+      onWaiting: setWaiting,
+      onSaved: (ok) => {
+        checkpointSaved &&= ok;
+      },
+    });
+
     // Saves one phase's files: into the run's Drive folder (made on first use), or kept for later.
-    const savePhase = async (phase: number, files: DriveFile[]) => {
+    // `key` names what is saved, so a resumed run doesn't upload it again.
+    const savePhase = async (phase: number, files: DriveFile[], key = `phase ${phase}`) => {
       const entry = { phase, files, savedToDrive: false };
       run.phases.push(entry);
+      if (cp.driveFolder && cp.savedToDrive.includes(key)) {
+        run.driveFolder = cp.driveFolder;
+        entry.savedToDrive = true;
+        return;
+      }
       if (!driveTarget || run.driveProblem) return;
       try {
         if (!run.driveFolder) {
           const stamp = startedAt.toISOString().slice(0, 16).replace('T', ' ').replace(':', '.');
-          run.driveFolder = await createDriveFolder(driveTarget, `${auditName} — audit — ${stamp}`);
+          run.driveFolder = cp.driveFolder ?? (await createDriveFolder(driveTarget, `${auditName} — audit — ${stamp}`));
+          cp.driveFolder = run.driveFolder;
         }
         await uploadToDrive(run.driveFolder.id, files);
         entry.savedToDrive = true;
+        cp.savedToDrive.push(key);
+        await persist();
       } catch (e) {
         // Keep going: the audit continues, and the results can be saved or downloaded at the end.
         run.driveProblem = e instanceof DriveError ? e.message : "Couldn't save to Google Drive.";
@@ -211,18 +270,20 @@ export function NewAuditScreen({
       registerFiles(data.files);
 
       const result = await runAuditPipeline({
-        client,
+        client: aiClient,
         auditName,
         data,
         signal: controller.signal,
-        onProgress: (message) => setProgress({ message }),
-        onPhaseComplete: savePhase,
+        onProgress: (message) => {
+          setProgress({ message });
+          const at = /^Phase \d+ · Step \d+/.exec(message);
+          if (at) cp.lastStep = at[0];
+        },
+        onPhaseComplete: (phase, files) => savePhase(phase, files),
       });
       run.steps = result.steps;
     } catch (e) {
-      if (controller.signal.aborted) {
-        setStatus({ kind: 'error', message: 'Audit cancelled.' });
-      } else {
+      if (!controller.signal.aborted) {
         run.error =
           e instanceof AuditRunError || e instanceof DriveError || e instanceof FolderPickError
             ? e.message
@@ -231,6 +292,23 @@ export function NewAuditScreen({
     } finally {
       abortRef.current = null;
       setProgress(null);
+      setWaiting(null);
+    }
+
+    // Paused by the user, or stopped on an error: the progress so far stays saved for Resume.
+    if (controller.signal.aborted || run.error) {
+      cp.stoppedBecause = run.error;
+      await persist();
+      setPaused(checkpointSaved ? { ...cp } : null);
+      run.resumable = checkpointSaved;
+      if (controller.signal.aborted) {
+        setStatus(
+          checkpointSaved
+            ? { kind: 'success', message: 'Audit paused. Resume it any time, even after closing the app or restarting the computer.' }
+            : { kind: 'error', message: "Audit stopped. Its progress couldn't be saved on this device, so it will start over." },
+        );
+        return;
+      }
     }
 
     if (!run.phases.length && !run.steps.length) {
@@ -245,7 +323,7 @@ export function NewAuditScreen({
       run.report = { markdown, title };
       try {
         setProgress({ message: 'Writing the report…' });
-        await savePhase(run.phases[run.phases.length - 1].phase, markdownFiles(markdown, title));
+        await savePhase(run.phases[run.phases.length - 1].phase, markdownFiles(markdown, title), 'report');
         if (estimateTokens(markdown.length) > 60_000) {
           run.reportNote = 'The results are too long to map into the Report tab; download the report instead.';
         } else {
@@ -280,8 +358,20 @@ export function NewAuditScreen({
           ? 'Google Drive is not set up for this app yet (see GOOGLE_DRIVE_SETUP.md).'
           : 'Set a Google Drive data folder in Settings to save results there.';
     }
+    if (!run.error) {
+      // Finished: the saved progress (which holds the AI's replies) is no longer needed.
+      await clearCheckpoint();
+      setPaused(null);
+    }
     setFinished({ ...run });
-    toast(run.loadedReport ? 'Audit finished · report loaded' : 'Audit finished');
+    toast(run.error ? 'Audit stopped · progress saved' : run.loadedReport ? 'Audit finished · report loaded' : 'Audit finished');
+  };
+
+  const discardPaused = async () => {
+    await clearCheckpoint();
+    setPaused(null);
+    setStatus(null);
+    setFinished((f) => (f ? { ...f, resumable: false } : f));
   };
 
   /**
@@ -384,6 +474,14 @@ export function NewAuditScreen({
 
   const cancel = () => abortRef.current?.abort();
   const running = progress !== null;
+  useRunGuard(running);
+
+  // Whether the paused audit can resume with the folder and AI model chosen now.
+  const folderPrint = useMemo(() => (folder ? folderFingerprint(folder.files) : null), [folder]);
+  const pausedFolderMatches = !!paused && folderPrint === paused.fingerprint;
+  const provider = detectProvider(savedAi.apiKey);
+  const currentModel = savedAi.model.trim() || provider?.defaultModel || '';
+  const pausedModelMatches = !!paused && provider?.id === paused.provider && currentModel === paused.model;
 
   const totalSize = folder?.files.reduce((sum, f) => sum + f.size, 0) ?? 0;
   const truncated = (folder?.files.length ?? 0) >= MAX_AUDIT_FILES;
@@ -497,10 +595,17 @@ export function NewAuditScreen({
         </Text>
       ) : null}
       {running ? (
-        <GlassButton label="Cancel" variant="ghost" onPress={cancel} />
+        engineRun ? (
+          <GlassButton label="Cancel" variant="ghost" onPress={cancel} />
+        ) : (
+          <GlassButton label="Pause" variant="ghost" onPress={cancel} accessibilityLabel="Pause the audit. You can resume it later." />
+        )
       ) : (
-        <GlassButton label="Start audit" onPress={start} disabled={!folder} />
+        <GlassButton label={paused ? 'Start a new audit' : 'Start audit'} onPress={() => start()} disabled={!folder} />
       )}
+      {paused && !running && folder ? (
+        <Text style={[styles.hint, { color: c.mutedText }]}>Starting a new audit replaces the paused one.</Text>
+      ) : null}
       {!folder && !running ? (
         <Text style={[styles.hint, { color: c.mutedText }]}>Choose the data in step 2 first.</Text>
       ) : null}
@@ -516,6 +621,55 @@ export function NewAuditScreen({
           actions={headerActions}
         />
 
+        {paused && !running ? (
+          <GlassCard style={styles.card}>
+            <View style={styles.resultHead}>
+              <View style={styles.flex}>
+                <Text style={[styles.cardTitle, { color: c.text }]}>Paused audit</Text>
+                <Text style={[styles.meta, { color: c.mutedText }]} numberOfLines={1}>
+                  {paused.auditName} · {paused.providerLabel} {paused.model}
+                </Text>
+              </View>
+              <Badge label="Paused" tone="amber" />
+            </View>
+            <Text style={[styles.resultText, { color: c.text }]}>
+              {paused.lastStep ? `Stopped at ${paused.lastStep}` : 'Stopped before the first step finished'}, last saved{' '}
+              {new Date(paused.updatedAt).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}.{' '}
+              {Object.keys(paused.replies).length} AI {Object.keys(paused.replies).length === 1 ? 'reply is' : 'replies are'} saved
+              on this device, so resuming picks up where it stopped without paying for them again.
+            </Text>
+            {paused.stoppedBecause ? (
+              <Text style={[styles.resultText, { color: c.mutedText }]}>It stopped because: {paused.stoppedBecause}</Text>
+            ) : null}
+            {!pausedFolderMatches ? (
+              <Text style={[styles.resultText, { color: c.mutedText }]}>
+                {folder
+                  ? `The folder chosen above doesn't match this audit's data. To resume, choose the same folder: “${paused.folderName}” (${paused.fileCount} files).`
+                  : `To resume, choose the same folder again: “${paused.folderName}” (${paused.fileCount} files).`}
+              </Text>
+            ) : null}
+            {!pausedModelMatches ? (
+              <Text style={[styles.resultText, { color: c.mutedText }]}>
+                This audit ran on {paused.providerLabel} {paused.model}. Set that key and model in Settings to resume it; another model
+                would have to start over.
+              </Text>
+            ) : null}
+            <View style={styles.resultActions}>
+              {pausedFolderMatches ? (
+                <GlassButton
+                  label="Resume audit"
+                  onPress={() => start(paused)}
+                  disabled={!pausedModelMatches}
+                  style={styles.action}
+                />
+              ) : (
+                <GlassButton label={`Choose “${paused.folderName}”`} onPress={choose} loading={picking} style={styles.action} />
+              )}
+              <GlassButton label="Discard" variant="ghost" onPress={discardPaused} style={styles.action} />
+            </View>
+          </GlassCard>
+        ) : null}
+
         <StepGrid details={details} data={data} run={run} />
 
         {running ? (
@@ -527,8 +681,13 @@ export function NewAuditScreen({
                   {name.trim() || folder?.name}
                 </Text>
               </View>
-              <Badge label="Running" tone="teal" />
+              <Badge label={waiting ? 'Waiting' : 'Running'} tone={waiting ? 'amber' : 'teal'} />
             </View>
+            {waiting ? (
+              <Text style={[styles.resultText, { color: c.warn }]} accessibilityLiveRegion="polite">
+                {waiting}
+              </Text>
+            ) : null}
             {liveRows ? (
               <View style={styles.bar}>
                 <ProgressBar value={liveRows.value} label={`${liveRows.done} of ${liveRows.total} steps done`} />
@@ -564,6 +723,11 @@ export function NewAuditScreen({
               <Badge label={finished.error ? 'Stopped' : 'Finished'} tone={finished.error ? 'red' : 'green'} />
             </View>
             {finished.error ? <Text style={[styles.resultText, { color: c.danger }]}>{finished.error}</Text> : null}
+            {finished.error && finished.resumable ? (
+              <Text style={[styles.resultText, { color: c.mutedText }]}>
+                Its progress is saved on this device. Fix the problem, then use Resume audit above to continue from where it stopped.
+              </Text>
+            ) : null}
 
             {finishedCounted.length ? (
               <View style={styles.bar}>
