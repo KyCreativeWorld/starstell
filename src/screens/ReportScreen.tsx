@@ -20,6 +20,9 @@ import { StarLineup } from '../components/StarLineup';
 import { PdfView } from '../components/PdfView';
 import { VisualPicker, type ReportVisual } from '../components/VisualPicker';
 import { useReport } from '../report/ReportContext';
+import { useToast } from '../components/Toast';
+import { PageHeader } from '../components/PageHeader';
+import { canExportReport, downloadReport } from '../report/exportReport';
 import { pickAndParseReport, ReportParseError } from '../report/reportStore';
 import { AuditRunError, createModelClient } from '../audit/pipeline/modelClient';
 import { useAiConfig } from '../settings/AiConfigContext';
@@ -47,6 +50,7 @@ export function ReportScreen({ active, focus }: { active: boolean; focus?: Repor
   const { theme } = useTheme();
   const c = theme.colors;
   const { report, loaded, setReport, clearReport } = useReport();
+  const toast = useToast();
   const [reading, setReading] = useState(false);
   const [readingMessage, setReadingMessage] = useState<string | null>(null);
   const { savedAi } = useAiConfig();
@@ -90,7 +94,10 @@ export function ReportScreen({ active, focus }: { active: boolean; focus?: Repor
         setReading(true);
         if (message) setReadingMessage(message);
       }, client);
-      if (imported) setReport(imported.report);
+      if (imported) {
+        setReport(imported.report);
+        toast(imported.mappedByAi ? 'Report loaded (mapped by AI)' : 'Report loaded');
+      }
     } catch (e) {
       setError(
         e instanceof ReportParseError
@@ -206,6 +213,7 @@ function ReportView({
   const wide = width >= 900;
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [visual, setVisual] = useState<ReportVisual>('sky');
+  const toast = useToast();
   const insets = useSafeAreaInsets();
 
   const byId = useMemo(() => new Map(report.bottlenecks.map((b) => [b.id, b])), [report]);
@@ -252,6 +260,36 @@ function ReportView({
   const showTopBar = visual === 'pdf' || !selection;
 
   return (
+    <View style={styles.flex}>
+    <View style={[styles.titleRow, !wide && styles.titleRowNarrow]}>
+      <PageHeader
+        title="Report"
+        subtitle={[title, report.reportDate].filter(Boolean).join(' · ')}
+        actions={
+          canExportReport ? (
+            <>
+              <GlassButton
+                label="Download PDF"
+                size="sm"
+                onPress={() => {
+                  downloadReport(report, 'pdf');
+                  toast('Report exported as PDF');
+                }}
+              />
+              <GlassButton
+                label="Markdown"
+                size="sm"
+                variant="ghost"
+                onPress={() => {
+                  downloadReport(report, 'md');
+                  toast('Report exported as Markdown');
+                }}
+              />
+            </>
+          ) : undefined
+        }
+      />
+    </View>
     <View style={styles.layout}>
       {wide ? (
         <GlassCard style={styles.sidebar}>
@@ -347,6 +385,7 @@ function ReportView({
         </Modal>
       ) : null}
     </View>
+    </View>
   );
 }
 
@@ -362,6 +401,8 @@ const styles = StyleSheet.create({
   fine: { fontFamily: fonts.body, fontSize: 12, lineHeight: 17, textAlign: 'center', marginTop: 18 },
   error: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, textAlign: 'center', marginTop: 14 },
   layout: { flex: 1, flexDirection: 'row' },
+  titleRow: { paddingHorizontal: 24, paddingTop: 18, marginBottom: -10 },
+  titleRowNarrow: { paddingHorizontal: 12, paddingTop: 12 },
   sidebar: { width: 300, margin: 12, marginRight: 0, padding: 0, overflow: 'hidden' },
   skyArea: { flex: 1, padding: 10 },
   skyAreaWide: { padding: 12 },

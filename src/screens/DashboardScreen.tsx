@@ -16,7 +16,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
-import { GlassButton, GlassCard, Reflection } from '../components/Glass';
+import { GlassButton } from '../components/Glass';
+import { PAGE_MAX_WIDTH, PageHeader } from '../components/PageHeader';
+import { NoReportPanel } from '../components/NoReportPanel';
 import { sidebarWidthFor, type TabName } from '../components/Sidebar';
 import { useReport } from '../report/ReportContext';
 import {
@@ -43,7 +45,7 @@ import { DashboardCard } from '../dashboard/DashboardCards';
 import { AddCardSheet } from '../dashboard/AddCardSheet';
 
 const GAP = 16;
-const MAX_WIDTH = 1100;
+const MAX_WIDTH = PAGE_MAX_WIDTH;
 const SIDE_PADDING = 16;
 /** Height of one grid row; a card N rows tall is N rows plus the gaps between them. */
 const ROW_HEIGHT = 132;
@@ -198,20 +200,12 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (tab: TabName) => 
   if (loaded && !report) {
     return (
       <ScrollView contentContainerStyle={styles.scroll}>
-        <Text style={[styles.title, { color: c.text }]}>Dashboard</Text>
-        <Text style={[styles.subtitle, { color: c.mutedText }]}>Key numbers from your report, at a glance.</Text>
-        <GlassCard style={styles.emptyCard}>
-          <Text style={[styles.emptyIcon, { color: c.primary }]}>✦</Text>
-          <Text style={[styles.emptyTitle, { color: c.text }]}>No report loaded yet</Text>
-          <Text style={[styles.emptyBody, { color: c.mutedText }]}>
-            The dashboard fills in from a report. Upload a consulting report (PDF or Markdown), or run an audit on your
-            company’s data and its report loads here automatically.
-          </Text>
-          <View style={styles.emptyActions}>
-            <GlassButton label="Upload a report" onPress={() => onNavigate('report')} style={styles.emptyButton} />
-            <GlassButton label="Start an audit" variant="ghost" onPress={() => onNavigate('audit')} style={styles.emptyButton} />
-          </View>
-        </GlassCard>
+        <PageHeader title="Dashboard" subtitle="Key numbers from your report, at a glance." />
+        <NoReportPanel
+          what="The dashboard fills in from a report."
+          onUpload={() => onNavigate('report')}
+          onAudit={() => onNavigate('audit')}
+        />
       </ScrollView>
     );
   }
@@ -219,10 +213,24 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (tab: TabName) => 
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" scrollEnabled={!draggingId}>
-        <Text style={[styles.title, { color: c.text }]}>Dashboard</Text>
-        <Text numberOfLines={2} style={[styles.subtitle, { color: c.mutedText }]}>
-          {editing ? 'Hold and drag a card to move it. Tap − to remove it.' : subtitle}
-        </Text>
+        <PageHeader
+          title="Dashboard"
+          subtitle={editing ? 'Hold and drag a card to move it. Tap − to remove it.' : subtitle}
+          actions={
+            <>
+              {editing ? <GlassButton label="+ Add card" size="sm" variant="ghost" onPress={() => setAdding(true)} /> : null}
+              <GlassButton
+                label={editing ? 'Done' : 'Edit dashboard'}
+                size="sm"
+                variant={editing ? 'primary' : 'ghost'}
+                onPress={() => {
+                  setEditing((e) => !e);
+                  setAdding(false);
+                }}
+              />
+            </>
+          }
+        />
 
         <View
           // Mouse drags shouldn't select text on the web while rearranging.
@@ -292,17 +300,6 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (tab: TabName) => 
           </Text>
         ) : null}
       </ScrollView>
-
-      <View style={styles.fabs} pointerEvents="box-none">
-        {editing ? <Fab label="+ Add card" variant="ghost" onPress={() => setAdding(true)} /> : null}
-        <Fab
-          label={editing ? 'Done' : '✎  Edit dashboard'}
-          onPress={() => {
-            setEditing((e) => !e);
-            setAdding(false);
-          }}
-        />
-      </View>
 
       <AddCardSheet
         visible={adding}
@@ -457,39 +454,6 @@ function EditableCard({
   );
 }
 
-function Fab({
-  label,
-  onPress,
-  variant = 'primary',
-}: {
-  label: string;
-  onPress: () => void;
-  variant?: 'primary' | 'ghost';
-}) {
-  const { theme } = useTheme();
-  const c = theme.colors;
-  const primary = variant === 'primary';
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      style={({ pressed }) => [
-        styles.fab,
-        {
-          backgroundColor: primary ? c.buttonBg : c.panel,
-          borderColor: primary ? (theme.flat ? c.buttonBg : 'rgba(255, 255, 255, 0.3)') : c.inputBorder,
-          shadowColor: c.shadow,
-          opacity: pressed ? 0.85 : 1,
-          transform: [{ scale: pressed ? 0.97 : 1 }],
-        },
-      ]}
-    >
-      {primary ? <Reflection /> : null}
-      <Text style={[styles.fabText, { color: primary ? c.buttonText : c.text }]}>{label}</Text>
-    </Pressable>
-  );
-}
-
 function rectToStyle(r: LayoutRectangle) {
   return { position: 'absolute' as const, left: r.x, top: r.y, width: r.width, height: r.height };
 }
@@ -502,17 +466,8 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: SIDE_PADDING,
     paddingTop: 24,
-    // Room for the floating buttons.
-    paddingBottom: 96,
+    paddingBottom: 40,
   },
-  title: { fontFamily: fonts.display, fontSize: 32, letterSpacing: 1 },
-  subtitle: { fontFamily: fonts.body, fontSize: 14, marginTop: 4, marginBottom: 20 },
-  emptyCard: { alignItems: 'center', paddingVertical: 36, paddingHorizontal: 24, maxWidth: 560, width: '100%', alignSelf: 'center', marginTop: 24 },
-  emptyIcon: { fontSize: 32 },
-  emptyTitle: { fontFamily: fonts.display, fontSize: 28, marginTop: 6, textAlign: 'center' },
-  emptyBody: { fontFamily: fonts.body, fontSize: 14.5, lineHeight: 21, textAlign: 'center', marginTop: 10, maxWidth: 440 },
-  emptyActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 12, marginTop: 22 },
-  emptyButton: { minWidth: 170 },
   // Cards are absolutely positioned on the grid; its height is set from the rows used.
   grid: { position: 'relative' },
   cardFill: { flex: 1 },
@@ -558,19 +513,4 @@ const styles = StyleSheet.create({
   addSlotPlus: { fontSize: 26, fontWeight: '300', lineHeight: 28 },
   addSlotText: { fontFamily: fonts.body, fontSize: 13, fontWeight: '600' },
   empty: { fontFamily: fonts.body, fontSize: 14, textAlign: 'center', marginTop: 40 },
-  fabs: { position: 'absolute', right: 20, bottom: 20, flexDirection: 'row', gap: 10 },
-  fab: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingVertical: 12,
-    paddingHorizontal: 18,
-    overflow: 'hidden',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.2,
-    shadowRadius: 16,
-    elevation: 6,
-  },
-  fabText: { fontFamily: fonts.body, fontSize: 15, fontWeight: '700' },
 });

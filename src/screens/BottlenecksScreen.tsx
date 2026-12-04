@@ -3,26 +3,33 @@ import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } fr
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
-import { GlassButton, GlassCard } from '../components/Glass';
+import { GlassCard } from '../components/Glass';
+import { PAGE_MAX_WIDTH, PageHeader } from '../components/PageHeader';
+import { NoReportPanel } from '../components/NoReportPanel';
 import { Icon } from '../components/Icon';
+import { Badge } from '../components/ui/Badge';
+import { KpiTile } from '../components/ui/KpiTile';
 import { sidebarWidthFor } from '../components/Sidebar';
 import { useReport } from '../report/ReportContext';
-import { formatHours, formatMoney } from '../report/format';
-import { feasibilityLevel, type Feasibility } from '../report/filters';
+import { formatCount, formatHours, formatMoney } from '../report/format';
 import type { Bottleneck, Report } from '../report/types';
+import { AlertCards } from '../bottlenecks/AlertCards';
+import { HeatMap } from '../bottlenecks/HeatMap';
+import { buildAlerts, feasibilityBadge, ordered, sum, teamNames } from '../bottlenecks/data';
 
-const MAX_WIDTH = 1100;
 const SIDE_PADDING = 16;
 /** Below this content width each row stacks its numbers under the name. */
-const TABLE_MIN_WIDTH = 720;
+const TABLE_MIN_WIDTH = 760;
 
-/** Bottlenecks tab: a compact list of every bottleneck, each linking to its solutions. */
+/** Bottlenecks tab: alerts, a ranked table linking to solutions, and a score heat map. */
 export function BottlenecksScreen({
   onOpenSolutions,
   onOpenReport,
+  onStartAudit,
 }: {
   onOpenSolutions: (bottleneckId: string) => void;
   onOpenReport: () => void;
+  onStartAudit: () => void;
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
@@ -30,18 +37,13 @@ export function BottlenecksScreen({
   const insets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const available = windowWidth - sidebarWidthFor(windowWidth) - insets.left - insets.right;
-  const table = Math.min(available, MAX_WIDTH) - SIDE_PADDING * 2 >= TABLE_MIN_WIDTH;
+  const table = Math.min(available, PAGE_MAX_WIDTH) - SIDE_PADDING * 2 >= TABLE_MIN_WIDTH;
 
   if (!report) {
     return (
-      <ScrollView contentContainerStyle={styles.emptyWrap}>
-        <GlassCard style={styles.emptyCard}>
-          <Text style={[styles.title, { color: c.text }]}>Bottlenecks</Text>
-          <Text style={[styles.body, { color: c.mutedText }]}>
-            Import a consulting report to see where your teams lose time.
-          </Text>
-          <GlassButton label="Go to Report" onPress={onOpenReport} style={styles.emptyButton} />
-        </GlassCard>
+      <ScrollView contentContainerStyle={styles.scroll}>
+        <PageHeader title="Bottlenecks" />
+        <NoReportPanel what="This page lists every bottleneck in a report and what it costs." onUpload={onOpenReport} onAudit={onStartAudit} />
       </ScrollView>
     );
   }
@@ -49,24 +51,30 @@ export function BottlenecksScreen({
   const list = ordered(report.bottlenecks);
   const totalCost = report.totals.annualCost ?? sum(list.map((b) => b.annualCost));
   const totalHours = report.totals.hoursPerWeek ?? sum(list.map((b) => b.totalHours));
-  const summary = [
-    `${list.length} bottleneck${list.length === 1 ? '' : 's'}`,
-    totalCost !== undefined ? `${formatMoney(totalCost, true)}/yr` : undefined,
-    totalHours !== undefined ? `${formatHours(totalHours)} lost` : undefined,
-  ].filter(Boolean);
+  const withSolutions = list.filter((b) => b.options.length).length;
+  const alerts = buildAlerts(report, list, totalCost);
 
   return (
     <ScrollView contentContainerStyle={styles.scroll}>
-      <Text style={[styles.title, { color: c.text }]}>Bottlenecks</Text>
-      <Text style={[styles.subtitle, { color: c.mutedText }]}>{summary.join(' · ')}</Text>
+      <PageHeader title="Bottlenecks" subtitle="Where time and money are lost, ranked, with links to the fixes." />
+
+      <View style={styles.kpis}>
+        <KpiTile label="Bottlenecks" value={String(list.length)} hint={`${withSolutions} with solutions`} hintTone="muted" />
+        <KpiTile label="Yearly cost" value={formatMoney(totalCost, true)} hint="across all bottlenecks" hintTone="danger" />
+        <KpiTile label="Time lost" value={formatHours(totalHours)} hint="every week" hintTone="muted" />
+      </View>
+
+      <AlertCards alerts={alerts} onOpenSolutions={onOpenSolutions} />
 
       <GlassCard style={styles.card}>
+        <Text style={[styles.cardTitle, { color: c.text }]}>All bottlenecks</Text>
         {table ? (
           <View style={[styles.row, styles.headRow, { borderBottomColor: c.glassBorder }]}>
             <Text style={[styles.colRank, styles.headText, { color: c.mutedText }]}>#</Text>
             <Text style={[styles.colName, styles.headText, { color: c.mutedText }]}>Bottleneck</Text>
+            <Text style={[styles.colNum, styles.headText, { color: c.mutedText }]}>Hours/wk</Text>
+            <Text style={[styles.colNum, styles.headText, { color: c.mutedText }]}>Employees</Text>
             <Text style={[styles.colNum, styles.headText, { color: c.mutedText }]}>Annual cost</Text>
-            <Text style={[styles.colNum, styles.headText, { color: c.mutedText }]}>Hours lost</Text>
             <Text style={[styles.colFeas, styles.headText, { color: c.mutedText }]}>Feasibility</Text>
             <View style={styles.colAction} />
           </View>
@@ -84,8 +92,12 @@ export function BottlenecksScreen({
         ))}
         {!list.length ? (
           <Text style={[styles.body, styles.none, { color: c.mutedText }]}>This report lists no bottlenecks.</Text>
-        ) : null}
+        ) : (
+          <Text style={[styles.footnote, { color: c.mutedText }]}>— means the report does not include this number.</Text>
+        )}
       </GlassCard>
+
+      {list.length ? <HeatMap report={report} list={list} onOpenSolutions={onOpenSolutions} /> : null}
     </ScrollView>
   );
 }
@@ -108,56 +120,77 @@ function BottleneckRow({
   const { theme } = useTheme();
   const c = theme.colors;
   const teams = teamNames(b, report);
-  const cost = b.annualCost !== undefined ? formatMoney(b.annualCost, true) : undefined;
-  const hours = formatHours(b.totalHours);
-  const feas = feasibilityLevel(b.feasibility);
+  const cost = formatMoney(b.annualCost, true);
+  const hours = b.totalHours !== undefined ? formatCount(b.totalHours) : undefined;
+  const employees = formatCount(b.employees);
+  const feas = feasibilityBadge(b.feasibility);
   const border = last ? null : { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.glassBorder };
 
-  const name = (
-    <View style={styles.colName}>
-      <Text style={[styles.name, { color: c.text }]} numberOfLines={table ? 1 : 2}>
-        {b.name}
-      </Text>
-      {teams ? (
-        <Text style={[styles.teams, { color: c.mutedText }]} numberOfLines={1}>
-          {teams}
-        </Text>
-      ) : null}
-      {!table ? (
-        <View style={styles.metaRow}>
-          {[cost && `${cost}/yr`, hours].filter(Boolean).map((t) => (
-            <Text key={t} style={[styles.meta, { color: c.text }]}>
-              {t}
+  if (!table) {
+    const meta = [
+      cost && `${cost}/yr`,
+      hours && `${hours} h/wk`,
+      employees && `${employees} employee${b.employees === 1 ? '' : 's'}`,
+    ].filter((t): t is string => !!t);
+    return (
+      <View style={[styles.row, styles.rowStacked, border]}>
+        <Text style={[styles.colRank, styles.rank, { color: c.mutedText }]}>{b.rank ?? index + 1}</Text>
+        <View style={styles.colName}>
+          <Text style={[styles.name, { color: c.text }]} numberOfLines={2}>
+            {b.name}
+          </Text>
+          {teams ? (
+            <Text style={[styles.teams, { color: c.mutedText }]} numberOfLines={2}>
+              {teams}
             </Text>
-          ))}
-          {feas ? <FeasibilityTag level={feas} suffix=" feasibility" /> : null}
+          ) : null}
+          <View style={styles.metaRow}>
+            {meta.map((t) => (
+              <Text key={t} style={[styles.meta, { color: c.text }]}>
+                {t}
+              </Text>
+            ))}
+            {feas ? <Badge label={`${feas.label} feasibility`} tone={feas.tone} /> : null}
+          </View>
+          <View style={styles.stackedAction}>
+            <SolutionsButton b={b} onPress={onOpenSolutions} />
+          </View>
         </View>
-      ) : null}
-      {!table ? (
-        <View style={styles.stackedAction}>
-          <SolutionsButton b={b} onPress={onOpenSolutions} />
-        </View>
-      ) : null}
-    </View>
-  );
+      </View>
+    );
+  }
 
   return (
-    <View style={[styles.row, !table && styles.rowStacked, border]}>
+    <Pressable
+      accessible={false}
+      focusable={false}
+      style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [
+        styles.row,
+        border,
+        hovered && { backgroundColor: c.inputBg },
+      ]}
+    >
       <Text style={[styles.colRank, styles.rank, { color: c.mutedText }]}>{b.rank ?? index + 1}</Text>
-      {name}
-      {table ? (
-        <>
-          <Text style={[styles.colNum, styles.num, { color: c.text }]}>{cost ?? '—'}</Text>
-          <Text style={[styles.colNum, styles.num, { color: c.text }]}>{hours ?? '—'}</Text>
-          <View style={styles.colFeas}>{feas ? <FeasibilityTag level={feas} /> : <Text style={{ color: c.mutedText }}>—</Text>}</View>
-        </>
-      ) : null}
-      {table ? (
-        <View style={styles.colAction}>
-          <SolutionsButton b={b} onPress={onOpenSolutions} />
-        </View>
-      ) : null}
-    </View>
+      <View style={styles.colName}>
+        <Text style={[styles.name, { color: c.text }]} numberOfLines={1}>
+          {b.name}
+        </Text>
+        {teams ? (
+          <Text style={[styles.teams, { color: c.mutedText }]} numberOfLines={1}>
+            {teams}
+          </Text>
+        ) : null}
+      </View>
+      <Text style={[styles.colNum, styles.num, { color: c.text }]}>{hours ?? '—'}</Text>
+      <Text style={[styles.colNum, styles.num, { color: c.text }]}>{employees ?? '—'}</Text>
+      <Text style={[styles.colNum, styles.num, styles.strong, { color: c.text }]}>{cost ?? '—'}</Text>
+      <View style={styles.colFeas}>
+        {feas ? <Badge label={feas.label} tone={feas.tone} /> : <Text style={{ color: c.mutedText }}>—</Text>}
+      </View>
+      <View style={styles.colAction}>
+        <SolutionsButton b={b} onPress={onOpenSolutions} />
+      </View>
+    </Pressable>
   );
 }
 
@@ -176,66 +209,31 @@ function SolutionsButton({ b, onPress }: { b: Bottleneck; onPress: () => void })
         styles.solutionsBtn,
         {
           borderColor: hovered ? c.primary : c.inputBorder,
-          backgroundColor: hovered || pressed ? c.inputBg : 'transparent',
+          backgroundColor: hovered || pressed ? c.panel : 'transparent',
         },
       ]}
     >
-      <Text style={[styles.solutionsText, { color: c.accent }]}>
-        {`${n} solution${n === 1 ? '' : 's'}`}
-      </Text>
+      <Text style={[styles.solutionsText, { color: c.accent }]}>{`${n} solution${n === 1 ? '' : 's'}`}</Text>
       <Icon name="chevron" size={14} color={c.accent} />
     </Pressable>
   );
 }
 
-function FeasibilityTag({ level, suffix = '' }: { level: Feasibility; suffix?: string }) {
-  const { theme } = useTheme();
-  const c = theme.colors;
-  const color = level === 'High' ? c.primary : level === 'Med' ? c.accent : c.mutedText;
-  return (
-    <View style={styles.feas}>
-      <View style={[styles.dot, { backgroundColor: color }]} />
-      <Text style={[styles.feasText, { color: c.text }]}>{level === 'Med' ? 'Medium' : level}
-        {suffix}
-      </Text>
-    </View>
-  );
-}
-
-/** Report rank order when every bottleneck has one, otherwise most costly first. */
-function ordered(list: Bottleneck[]): Bottleneck[] {
-  if (list.length && list.every((b) => b.rank !== undefined)) {
-    return [...list].sort((a, b) => a.rank! - b.rank!);
-  }
-  return [...list].sort((a, b) => (b.annualCost ?? -1) - (a.annualCost ?? -1));
-}
-
-function teamNames(b: Bottleneck, report: Report): string | undefined {
-  const names = b.teamIds
-    .map((id) => report.teams.find((t) => t.id === id)?.name)
-    .filter((n): n is string => !!n);
-  return names.length ? names.join(', ') : b.departmentsText;
-}
-
-function sum(ns: (number | undefined)[]): number | undefined {
-  const v = ns.filter((n): n is number => n !== undefined);
-  return v.length ? v.reduce((a, n) => a + n, 0) : undefined;
-}
-
 const styles = StyleSheet.create({
   scroll: {
     width: '100%',
-    maxWidth: MAX_WIDTH,
+    maxWidth: PAGE_MAX_WIDTH,
     alignSelf: 'center',
     paddingHorizontal: SIDE_PADDING,
     paddingTop: 24,
-    paddingBottom: 48,
+    paddingBottom: 40,
   },
-  title: { fontFamily: fonts.display, fontSize: 32, letterSpacing: 1 },
-  subtitle: { fontFamily: fonts.body, fontSize: 14, marginTop: 4, marginBottom: 20 },
+  kpis: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginBottom: 16 },
   body: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20 },
-  card: { paddingVertical: 4, paddingHorizontal: 0 },
+  card: { paddingVertical: 8, paddingHorizontal: 0 },
+  cardTitle: { fontFamily: fonts.body, fontSize: 16, fontWeight: '700', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6 },
   none: { padding: 16 },
+  footnote: { fontFamily: fonts.body, fontSize: 11.5, paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, paddingHorizontal: 16 },
   rowStacked: { alignItems: 'flex-start' },
   stackedAction: { alignItems: 'flex-start', marginTop: 8 },
@@ -243,18 +241,16 @@ const styles = StyleSheet.create({
   headText: { fontFamily: fonts.body, fontSize: 11, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase' },
   colRank: { width: 22 },
   colName: { flex: 1, minWidth: 0, gap: 2 },
-  colNum: { width: 100, textAlign: 'right' },
-  colFeas: { width: 110, paddingLeft: 16 },
+  colNum: { width: 92, textAlign: 'right' },
+  colFeas: { width: 104, paddingLeft: 16 },
   colAction: { width: 136, alignItems: 'flex-end' },
   rank: { fontFamily: fonts.body, fontSize: 13, fontWeight: '600', paddingTop: 1 },
   name: { fontFamily: fonts.body, fontSize: 15, fontWeight: '600' },
   teams: { fontFamily: fonts.body, fontSize: 12 },
   num: { fontFamily: fonts.body, fontSize: 14, fontVariant: ['tabular-nums'] },
+  strong: { fontWeight: '700' },
   metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 12, rowGap: 4, marginTop: 4 },
   meta: { fontFamily: fonts.body, fontSize: 13, fontVariant: ['tabular-nums'] },
-  feas: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  feasText: { fontFamily: fonts.body, fontSize: 13 },
-  dot: { width: 7, height: 7, borderRadius: 4 },
   solutionsBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -267,7 +263,4 @@ const styles = StyleSheet.create({
   },
   solutionsText: { fontFamily: fonts.body, fontSize: 13, fontWeight: '700' },
   noSolutions: { fontFamily: fonts.body, fontSize: 12 },
-  emptyWrap: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  emptyCard: { maxWidth: 420, width: '100%', padding: 24, gap: 12 },
-  emptyButton: { alignSelf: 'flex-start' },
 });

@@ -1,13 +1,16 @@
 /**
  * Timelines tab: how the workday is spent across the company and in each team,
  * built from the SAMPLE day timelines. One day choice (typical day, a recent
- * workday or a picked date) drives every chart on the page.
+ * workday or a picked date) drives every chart on the page. Also: the fixed
+ * activity color key, task switching per team (sample) and unused software
+ * seats (from the loaded audit, when it has license data).
  */
 import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
 import { GlassCard } from '../components/Glass';
+import { PAGE_MAX_WIDTH, PageHeader } from '../components/PageHeader';
 import { Icon } from '../components/Icon';
 import { EMP_TEAMS, EMPLOYEES } from '../employees/sampleData';
 import {
@@ -22,18 +25,24 @@ import {
   LUNCH_START,
 } from '../employees/dayTimeline';
 import { averageMinutes, blocksFor, type KindCounts, peakSlot, type Slot, SLOT_MINUTES, slotShares } from '../employees/teamTimeline';
-import { DaySelector, useDaySelection, useKindColors } from '../employees/DaySelector';
+import { DaySelector, useDaySelection } from '../employees/DaySelector';
+import { useReport } from '../report/ReportContext';
+import { ColorKey, useActivityColor } from '../timelines/ColorKey';
+import { SwitchingCard, SwitchingKpis } from '../timelines/SwitchingCard';
+import { LicenseCard } from '../timelines/LicenseCard';
+import { switchMetrics } from '../timelines/switching';
 
-const MAX_WIDTH = 1100;
+const MAX_WIDTH = PAGE_MAX_WIDTH;
 const SIDE_PADDING = 16;
 const SPAN = DAY_END - DAY_START;
 const pct = (m: number) => `${((m - DAY_START) / SPAN) * 100}%` as const;
 const kindLabel = (k: ActivityKind) => ACTIVITY_KINDS.find((x) => x.key === k)!.label;
 
-export function TimelinesScreen({ onOpenEmployee }: { onOpenEmployee: (id: string) => void }) {
+export function TimelinesScreen() {
   const { theme } = useTheme();
   const c = theme.colors;
   const sel = useDaySelection();
+  const { report } = useReport();
 
   // Every person's day for the chosen day (null on weekends).
   const days = new Map<string, DayBlock[]>();
@@ -44,20 +53,32 @@ export function TimelinesScreen({ onOpenEmployee }: { onOpenEmployee: (id: strin
   const teams = EMP_TEAMS.map((t) => {
     const members = EMPLOYEES.filter((e) => e.teamId === t.id);
     const memberDays = members.map((e) => days.get(e.id)).filter((d): d is DayBlock[] => !!d);
-    return { team: t, members, avg: averageMinutes(memberDays), slots: slotShares(memberDays) };
+    return {
+      team: t,
+      members,
+      avg: averageMinutes(memberDays),
+      slots: slotShares(memberDays),
+      switching: switchMetrics(memberDays),
+    };
   });
   const all = [...days.values()];
 
   return (
     <ScrollView contentContainerStyle={styles.scroll}>
-      <Text style={[styles.title, { color: c.text }]}>Timelines</Text>
-      <Text style={[styles.subtitle, { color: c.mutedText }]}>
-        How the workday is spent across teams · <Text style={{ color: c.accent }}>Sample data</Text>
-      </Text>
+      <PageHeader
+        title="Timelines"
+        subtitle={
+          <>
+            How the workday is spent across teams · <Text style={{ color: c.accent }}>Sample data</Text>
+          </>
+        }
+      />
 
       <GlassCard style={styles.card}>
         <DaySelector sel={sel} />
       </GlassCard>
+
+      <ColorKey />
 
       {!all.length ? (
         <GlassCard style={styles.card}>
@@ -77,6 +98,15 @@ export function TimelinesScreen({ onOpenEmployee }: { onOpenEmployee: (id: strin
             <CompareTeams rows={teams.map((t) => ({ key: t.team.id, label: t.team.name, avg: t.avg }))} />
           </GlassCard>
 
+          <SwitchingKpis company={switchMetrics(all)} />
+          <SwitchingCard teams={teams.map((t) => ({ key: t.team.id, name: t.team.name, metrics: t.switching }))} />
+        </>
+      )}
+
+      <LicenseCard licenses={report?.engine?.licenses} />
+
+      {all.length ? (
+        <>
           {teams.map((t) => (
             <TeamCard
               key={t.team.id}
@@ -85,11 +115,10 @@ export function TimelinesScreen({ onOpenEmployee }: { onOpenEmployee: (id: strin
               days={days}
               slots={t.slots}
               avg={t.avg}
-              onOpenEmployee={onOpenEmployee}
             />
           ))}
         </>
-      )}
+      ) : null}
     </ScrollView>
   );
 }
@@ -112,7 +141,7 @@ function CardHead({ title, sub }: { title: string; sub?: string }) {
 function SlotChart({ slots }: { slots: Slot[] }) {
   const { theme } = useTheme();
   const c = theme.colors;
-  const colors = useKindColors();
+  const colorOf = useActivityColor();
   const [active, setActive] = useState<number | null>(null);
   const a = active !== null ? slots[active] : null;
   const ticks = [8, 10, 12, 14, 16, 17].map((h) => h * 60);
@@ -147,7 +176,7 @@ function SlotChart({ slots }: { slots: Slot[] }) {
                   ? // Bottom to top in the fixed kind order.
                     [...ACTIVITY_KINDS].reverse().map((k) =>
                       s.counts[k.key] ? (
-                        <View key={k.key} style={[styles.segment, { flex: s.counts[k.key], backgroundColor: colors[k.key] }]} />
+                        <View key={k.key} style={[styles.segment, { flex: s.counts[k.key], backgroundColor: colorOf(k.key) }]} />
                       ) : null,
                     )
                   : null}
@@ -180,12 +209,12 @@ function TimeAxis({ ticks }: { ticks: number[] }) {
 function Legend({ avg }: { avg: KindCounts }) {
   const { theme } = useTheme();
   const c = theme.colors;
-  const colors = useKindColors();
+  const colorOf = useActivityColor();
   return (
     <View style={styles.legend}>
       {ACTIVITY_KINDS.map((k) => (
         <View key={k.key} style={styles.legendItem}>
-          <View style={[styles.swatch, { backgroundColor: colors[k.key] }]} />
+          <View style={[styles.swatch, { backgroundColor: colorOf(k.key) }]} />
           <Text style={[styles.legendText, { color: c.text }]}>{k.label}</Text>
           <Text style={[styles.legendText, { color: c.mutedText }]}>{formatMinutes(avg[k.key])}</Text>
         </View>
@@ -224,7 +253,7 @@ function Insights({ slots }: { slots: Slot[] }) {
 function CompareTeams({ rows }: { rows: { key: string; label: string; avg: KindCounts }[] }) {
   const { theme } = useTheme();
   const c = theme.colors;
-  const colors = useKindColors();
+  const colorOf = useActivityColor();
   const [active, setActive] = useState<{ row: string; kind: ActivityKind } | null>(null);
   const activeRow = active ? rows.find((r) => r.key === active.row) : null;
 
@@ -257,7 +286,7 @@ function CompareTeams({ rows }: { rows: { key: string; label: string; avg: KindC
                     <View
                       style={[
                         styles.compareSeg,
-                        { backgroundColor: colors[k.key] },
+                        { backgroundColor: colorOf(k.key) },
                         active && !(active.row === r.key && active.kind === k.key) && styles.dim,
                       ]}
                     />
@@ -274,7 +303,7 @@ function CompareTeams({ rows }: { rows: { key: string; label: string; avg: KindC
       <View style={styles.legend}>
         {ACTIVITY_KINDS.map((k) => (
           <View key={k.key} style={styles.legendItem}>
-            <View style={[styles.swatch, { backgroundColor: colors[k.key] }]} />
+            <View style={[styles.swatch, { backgroundColor: colorOf(k.key) }]} />
             <Text style={[styles.legendText, { color: c.text }]}>{k.label}</Text>
           </View>
         ))}
@@ -289,18 +318,16 @@ function TeamCard({
   days,
   slots,
   avg,
-  onOpenEmployee,
 }: {
   name: string;
   members: { id: string; name: string; role: string }[];
   days: Map<string, DayBlock[]>;
   slots: Slot[];
   avg: KindCounts;
-  onOpenEmployee: (id: string) => void;
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
-  const colors = useKindColors();
+  const colorOf = useActivityColor();
   const [open, setOpen] = useState(false);
 
   return (
@@ -329,16 +356,7 @@ function TeamCard({
           {members.map((m) => {
             const blocks = days.get(m.id) ?? [];
             return (
-              <Pressable
-                key={m.id}
-                onPress={() => onOpenEmployee(m.id)}
-                accessibilityRole="button"
-                accessibilityLabel={`Open ${m.name}`}
-                style={({ hovered, pressed }: { pressed: boolean; hovered?: boolean }) => [
-                  styles.lane,
-                  (hovered || pressed) && { backgroundColor: c.inputBg },
-                ]}
-              >
+              <View key={m.id} style={styles.lane}>
                 <View style={styles.laneName}>
                   <Text style={[styles.laneTitle, { color: c.text }]} numberOfLines={1}>
                     {m.name}
@@ -350,12 +368,11 @@ function TeamCard({
                 <View style={[styles.laneBar, { backgroundColor: c.inputBg }]}>
                   {blocks.map((b, i) => (
                     <View key={i} style={[styles.laneBlockWrap, { left: pct(b.start), width: `${((b.end - b.start) / SPAN) * 100}%` }]}>
-                      <View style={[styles.laneBlock, { backgroundColor: colors[b.kind] }]} />
+                      <View style={[styles.laneBlock, { backgroundColor: colorOf(b.kind) }]} />
                     </View>
                   ))}
                 </View>
-                <Icon name="chevron" size={14} color={c.mutedText} />
-              </Pressable>
+              </View>
             );
           })}
           <View style={styles.laneAxis}>
@@ -363,7 +380,6 @@ function TeamCard({
             <View style={styles.flex}>
               <TimeAxis ticks={[8, 10, 12, 14, 16, 17].map((h) => h * 60)} />
             </View>
-            <View style={styles.chevronSpace} />
           </View>
         </View>
       ) : null}
@@ -379,10 +395,8 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: SIDE_PADDING,
     paddingTop: 24,
-    paddingBottom: 48,
+    paddingBottom: 40,
   },
-  title: { fontFamily: fonts.display, fontSize: 32, letterSpacing: 1 },
-  subtitle: { fontFamily: fonts.body, fontSize: 14, marginTop: 4, marginBottom: 20 },
   body: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20 },
   card: { marginBottom: 18, gap: 14 },
   cardTitle: { fontFamily: fonts.body, fontSize: 19, fontWeight: '700' },
@@ -427,5 +441,4 @@ const styles = StyleSheet.create({
   laneBlockWrap: { position: 'absolute', top: 0, bottom: 0, paddingHorizontal: 0.5 },
   laneBlock: { flex: 1, borderRadius: 2 },
   laneAxis: { flexDirection: 'row', gap: 12, paddingHorizontal: 6 },
-  chevronSpace: { width: 14 },
 });

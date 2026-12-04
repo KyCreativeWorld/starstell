@@ -3,11 +3,15 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
 import { GlassButton, GlassCard } from '../components/Glass';
+import { PAGE_MAX_WIDTH, PageHeader } from '../components/PageHeader';
+import { useToast } from '../components/Toast';
+import { useEvidence } from '../evidence/EvidenceContext';
 import { Field } from '../components/Field';
 import { Icon } from '../components/Icon';
 import { Markdown } from '../components/Markdown';
 import { type AuditFolder, FolderPickError, pickAuditFolder, releaseAuditFolder } from '../audit/folderPicker';
 import { readAuditFiles } from '../audit/readAuditFiles';
+import { buildRunInfo } from '../audit/runInfo';
 import { AuditRunError, createModelClient } from '../audit/pipeline/modelClient';
 import { DEMO_DATA_BUDGET, demoAvailable, type DemoResult, describeTrim, prepareDemoData, runDemoAudit } from '../audit/demo/runDemo';
 import type { FitResult } from '../audit/demo/trimToBudget';
@@ -18,6 +22,11 @@ import { ReportParseError } from '../report/parseReport';
 import { useReport } from '../report/ReportContext';
 import type { TabName } from '../components/Sidebar';
 import { useAiConfig } from '../settings/AiConfigContext';
+import type { AuditPage } from '../audit/auditPages';
+import { AuditPills, StepCard, StepGrid, StepRow } from '../audit/ui/AuditUi';
+import { AuditDropZone } from '../audit/ui/AuditDropZone';
+import type { ReadDrop } from '../audit/ui/dropFiles';
+import { Badge } from '../components/ui/Badge';
 
 const formatTime = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const kTokens = (t: number) => `${Math.round(t / 1000).toLocaleString('en-US')}K`;
@@ -26,11 +35,23 @@ const kTokens = (t: number) => `${Math.round(t / 1000).toLocaleString('en-US')}K
  * Demo audit: a single-pass audit of a small sample of almost any workplace data
  * that follows audit_process/demo_audit.md and shows the report on screen.
  */
-export function DemoAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => void }) {
+export function DemoAuditScreen({
+  onNavigate,
+  headerActions,
+  onAuditPage,
+}: {
+  onNavigate?: (tab: TabName) => void;
+  /** Shown on the right of the title row (the Full audit / Demo toggle). */
+  headerActions?: React.ReactNode;
+  /** Opens another Audit page from the pills at the top (pills are hidden without it). */
+  onAuditPage?: (page: AuditPage) => void;
+}) {
   const { theme } = useTheme();
   const c = theme.colors;
   const { savedAi } = useAiConfig();
   const { setReport } = useReport();
+  const toast = useToast();
+  const { registerFiles } = useEvidence();
   /** Whether the demo's report was loaded into the Report tab, or why not. */
   const [loadNote, setLoadNote] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -57,11 +78,12 @@ export function DemoAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) =>
     return () => clearInterval(id);
   }, [running]);
 
-  const choose = async () => {
+  /** Takes a folder from the picker or from files dropped on the page. */
+  const load = async (get: () => Promise<AuditFolder | null>) => {
     setError(null);
     setPicking(true);
     try {
-      const picked = await pickAuditFolder();
+      const picked = await get();
       if (!picked) return;
       if (!picked.files.length) {
         setError('That folder has no files in it.');
@@ -84,6 +106,7 @@ export function DemoAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) =>
       } catch {
         client = null;
       }
+      if (folderRef.current === picked) registerFiles(data.files);
       const fitted = await prepareDemoData(data, client, (m) => {
         if (folderRef.current === picked) setChecking(m);
       });
@@ -94,6 +117,11 @@ export function DemoAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) =>
       setPicking(false);
       setChecking(null);
     }
+  };
+
+  const choose = () => load(pickAuditFolder);
+  const drop = (read: ReadDrop) => {
+    if (!running && !checking) void load(read);
   };
 
   const remove = () => {
@@ -126,6 +154,7 @@ export function DemoAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) =>
     abortRef.current = controller;
     try {
       setProgress('Starting…');
+      const startedAt = new Date();
       const out = await runDemoAudit({
         client,
         auditName,
@@ -135,6 +164,7 @@ export function DemoAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) =>
         onProgress: setProgress,
       });
       setResult({ ...out, name: auditName });
+      toast(out.blocked ? 'Demo audit stopped' : 'Demo audit finished');
       // Load the report into the Report tab (the AI maps it into the report layout).
       if (!out.blocked && !controller.signal.aborted) {
         try {
@@ -142,6 +172,19 @@ export function DemoAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) =>
             { kind: 'markdown', text: out.markdown, fileName: `${auditName} demo report.md` },
             { client, onProgress: setProgress, signal: controller.signal },
           );
+          // Saved with the report: how the run went, and the file records it cites.
+          imported.report.audit = buildRunInfo({
+            kind: 'demo',
+            name: auditName,
+            startedAt,
+            model: savedAi.model.trim() || undefined,
+            steps: [
+              { phase: 1, step: 1, title: 'Demo audit (single pass)', status: 'done' },
+              { phase: 1, step: 2, title: 'Map into the report layout', status: 'done' },
+            ],
+            data: fit.data,
+            citedIn: [out.markdown],
+          });
           setReport(imported.report);
           setLoadNote({
             ok: true,
@@ -174,130 +217,136 @@ export function DemoAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) =>
 
   const cancel = () => abortRef.current?.abort();
 
+  const details = (
+    <StepCard n={1} title="Details" subtitle="Who the demo is for.">
+      <Field
+        label="Client or demo name"
+        value={name}
+        onChangeText={(v) => {
+          setName(v);
+          setError(null);
+        }}
+        placeholder="e.g. Acme procurement demo"
+        autoCapitalize="sentences"
+      />
+    </StepCard>
+  );
+
+  const data = (
+    <StepCard
+      n={2}
+      title="Choose data"
+      subtitle="Works best with calendar, time-entry and booking exports for a few people on different teams, with their team and job title. Anything missing is inferred or noted in the report."
+    >
+      {folder ? (
+        <View style={[styles.folderRow, { borderColor: c.inputBorder, backgroundColor: c.inputBg }]}>
+          <Icon name="folder" color={c.primary} size={28} />
+          <View style={styles.flex}>
+            <Text style={[styles.folderName, { color: c.text }]} numberOfLines={1}>
+              {folder.name}
+            </Text>
+            <Text style={[styles.meta, { color: c.mutedText }]}>
+              {folder.files.length} {folder.files.length === 1 ? 'file' : 'files'}
+            </Text>
+          </View>
+          <Pressable
+            onPress={remove}
+            disabled={running || !!checking}
+            accessibilityRole="button"
+            accessibilityLabel="Remove folder"
+            hitSlop={10}
+            style={styles.iconButton}
+          >
+            <Icon name="close" color={c.mutedText} size={18} />
+          </Pressable>
+        </View>
+      ) : null}
+      {folder && checking ? (
+        <View style={styles.checkingRow}>
+          <ActivityIndicator color={c.primary} size="small" />
+          <Text style={[styles.meta, { color: c.mutedText }]}>{checking}</Text>
+        </View>
+      ) : null}
+      {folder && fit?.ok && fit.trim ? (
+        <View style={[styles.notice, { borderColor: c.primary }]} accessibilityLiveRegion="polite">
+          <Text style={[styles.noticeTitle, { color: c.text }]}>Only part of this folder will be used</Text>
+          <Text style={[styles.meta, { color: c.mutedText }]}>
+            The folder has about {kTokens(fit.totalTokens)} tokens of data, and the demo can take {kTokens(DEMO_DATA_BUDGET)}.
+          </Text>
+          {describeTrim(fit.trim).map((line) => (
+            <Text key={line} style={[styles.meta, { color: c.mutedText }]}>
+              • {line}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+      {folder && fit && !fit.ok ? (
+        <View style={[styles.notice, { borderColor: c.danger }]} accessibilityLiveRegion="polite">
+          <Text style={[styles.noticeTitle, { color: c.danger }]}>This folder is too large for a demo</Text>
+          <Text style={[styles.meta, { color: c.mutedText }]}>
+            It has about {kTokens(fit.totalTokens)} tokens of data, and the demo can take {kTokens(DEMO_DATA_BUDGET)}. {fit.reason}{' '}
+            Upload a smaller sample, such as a few people over a week or less, or use New audit for the full audit.
+          </Text>
+        </View>
+      ) : null}
+      {!folder ? (
+        <AuditDropZone onChoose={choose} onDrop={drop} picking={picking} disabled={running} hint="A small sample works best." />
+      ) : null}
+    </StepCard>
+  );
+
+  const run = (
+    <StepCard n={3} title="Run" subtitle="One pass with your AI model. Usually takes 3 to 8 minutes.">
+      {error ? (
+        <Text style={[styles.status, { color: c.danger }]} accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      ) : null}
+      {running ? (
+        <View style={styles.runBox}>
+          <View accessibilityLiveRegion="polite">
+            <StepRow tag={`Demo · ${formatTime(elapsed)}`} title={progress ?? ''} status="running" />
+          </View>
+          <GlassButton label="Cancel" variant="ghost" onPress={cancel} />
+        </View>
+      ) : (
+        <GlassButton label="Run demo audit" onPress={start} disabled={!fit?.ok || !!checking || !demoAvailable} />
+      )}
+      {!folder && !running ? (
+        <Text style={[styles.hint, { color: c.mutedText }]}>Choose the data in step 2 first.</Text>
+      ) : null}
+    </StepCard>
+  );
+
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={[styles.scroll, result && !result.blocked && styles.scrollWide]} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.title, { color: c.text }]}>Demo audit</Text>
-        <Text style={[styles.subtitle, { color: c.mutedText }]}>
-          A quick, single-pass audit for live demos. Upload almost any workplace data, even a day or two for one person, and it
-          finds bottlenecks and improvement opportunities with illustrative costs. The report appears here in a few minutes.
-        </Text>
+      <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        {onAuditPage ? <AuditPills active="new" onChange={onAuditPage} /> : null}
+        <PageHeader
+          title="New audit"
+          subtitle="Demo mode: a quick, single-pass audit for live demos. Upload almost any workplace data, even a day or two for one person, and it finds bottlenecks and improvement opportunities with illustrative costs in a few minutes."
+          actions={headerActions}
+        />
 
         {!demoAvailable ? (
-          <Text style={[styles.status, { color: c.danger }]}>
+          <Text style={[styles.status, styles.center, { color: c.danger }]}>
             The demo prompt (audit_process/demo_audit.md) was not found when this app was built.
           </Text>
         ) : null}
 
-        <GlassCard style={styles.card}>
-          <Text style={[styles.cardTitle, { color: c.text }]}>Sample data</Text>
-          <Field
-            label="Client or demo name"
-            value={name}
-            onChangeText={(v) => {
-              setName(v);
-              setError(null);
-            }}
-            placeholder="e.g. Acme procurement demo"
-            autoCapitalize="sentences"
-          />
-          <Text style={[styles.cardSubtitle, { color: c.mutedText }]}>
-            Works best with calendar, time-entry and booking exports for a few people on different teams, with their team and job
-            title. Anything missing is inferred or noted in the report.
-          </Text>
-          {folder ? (
-            <View style={[styles.folderRow, { borderColor: c.inputBorder, backgroundColor: c.inputBg }]}>
-              <Icon name="folder" color={c.primary} size={28} />
-              <View style={styles.flex}>
-                <Text style={[styles.folderName, { color: c.text }]} numberOfLines={1}>
-                  {folder.name}
-                </Text>
-                <Text style={[styles.meta, { color: c.mutedText }]}>
-                  {folder.files.length} {folder.files.length === 1 ? 'file' : 'files'}
-                </Text>
-              </View>
-              <Pressable
-                onPress={remove}
-                disabled={running || !!checking}
-                accessibilityRole="button"
-                accessibilityLabel="Remove folder"
-                hitSlop={10}
-                style={styles.iconButton}
-              >
-                <Icon name="close" color={c.mutedText} size={18} />
-              </Pressable>
-            </View>
-          ) : null}
-          {folder && checking ? (
-            <View style={styles.checkingRow}>
-              <ActivityIndicator color={c.primary} size="small" />
-              <Text style={[styles.meta, { color: c.mutedText }]}>{checking}</Text>
-            </View>
-          ) : null}
-          {folder && fit?.ok && fit.trim ? (
-            <View style={[styles.notice, { borderColor: c.primary }]} accessibilityLiveRegion="polite">
-              <Text style={[styles.noticeTitle, { color: c.text }]}>Only part of this folder will be used</Text>
-              <Text style={[styles.meta, { color: c.mutedText }]}>
-                The folder has about {kTokens(fit.totalTokens)} tokens of data, and the demo can take {kTokens(DEMO_DATA_BUDGET)}.
-              </Text>
-              {describeTrim(fit.trim).map((line) => (
-                <Text key={line} style={[styles.meta, { color: c.mutedText }]}>
-                  • {line}
-                </Text>
-              ))}
-            </View>
-          ) : null}
-          {folder && fit && !fit.ok ? (
-            <View style={[styles.notice, { borderColor: c.danger }]} accessibilityLiveRegion="polite">
-              <Text style={[styles.noticeTitle, { color: c.danger }]}>This folder is too large for a demo</Text>
-              <Text style={[styles.meta, { color: c.mutedText }]}>
-                It has about {kTokens(fit.totalTokens)} tokens of data, and the demo can take {kTokens(DEMO_DATA_BUDGET)}. {fit.reason}{' '}
-                Upload a smaller sample, such as a few people over a week or less, or use New audit for the full audit.
-              </Text>
-            </View>
-          ) : null}
-          {!folder ? (
-            <Pressable
-              onPress={choose}
-              disabled={picking || running}
-              accessibilityRole="button"
-              accessibilityLabel="Choose the sample data folder"
-              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-                styles.drop,
-                { borderColor: pressed || hovered ? c.primary : c.inputBorder, backgroundColor: c.inputBg },
-              ]}
-            >
-              <Icon name="folder" color={c.primary} size={36} />
-              <Text style={[styles.dropTitle, { color: c.text }]}>{picking ? 'Opening…' : 'Choose a folder'}</Text>
-            </Pressable>
-          ) : null}
-        </GlassCard>
-
-        {error ? (
-          <Text style={[styles.status, { color: c.danger }]} accessibilityLiveRegion="polite">
-            {error}
-          </Text>
-        ) : null}
-
-        {running ? (
-          <>
-            <View style={styles.progressRow} accessibilityLiveRegion="polite">
-              <ActivityIndicator color={c.primary} />
-              <Text style={[styles.progressText, { color: c.text }]}>
-                {progress} · {formatTime(elapsed)}
-              </Text>
-            </View>
-            <GlassButton label="Cancel" variant="ghost" onPress={cancel} />
-          </>
-        ) : (
-          <GlassButton label="Run demo audit" onPress={start} disabled={!fit?.ok || !!checking || !demoAvailable} />
-        )}
+        <StepGrid details={details} data={data} run={run} />
 
         {result ? (
-          <GlassCard style={[styles.card, styles.reportCard]}>
-            <Text style={[styles.meta, { color: c.mutedText }]}>
-              {result.name} · {result.model} · finished in {formatTime(result.seconds)}
-            </Text>
+          <GlassCard style={styles.card}>
+            <View style={styles.resultHead}>
+              <View style={styles.flex}>
+                <Text style={[styles.cardTitle, { color: c.text }]}>{result.blocked ? 'Demo stopped' : 'Demo report'}</Text>
+                <Text style={[styles.meta, { color: c.mutedText }]}>
+                  {result.name} · {result.model} · finished in {formatTime(result.seconds)}
+                </Text>
+              </View>
+              <Badge label={result.blocked ? 'Stopped' : 'Finished'} tone={result.blocked ? 'red' : 'green'} />
+            </View>
             <View style={styles.report}>
               <Markdown source={result.markdown} />
             </View>
@@ -310,18 +359,18 @@ export function DemoAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) =>
                   <GlassButton
                     label="Download PDF"
                     onPress={() => downloadMarkdown(result.markdown, `${result.name} demo report`, 'pdf')}
-                    style={styles.flex}
+                    style={styles.action}
                   />
                   <GlassButton
                     label="Markdown"
                     variant="ghost"
                     onPress={() => downloadMarkdown(result.markdown, `${result.name} demo report`, 'md')}
-                    style={styles.flex}
+                    style={styles.action}
                   />
                 </>
               ) : null}
               {loadNote?.ok && onNavigate ? (
-                <GlassButton label="Open Report" variant="ghost" onPress={() => onNavigate('report')} style={styles.flex} />
+                <GlassButton label="Open Report" variant="ghost" onPress={() => onNavigate('report')} style={styles.action} />
               ) : null}
             </View>
           </GlassCard>
@@ -336,37 +385,25 @@ const styles = StyleSheet.create({
   scroll: {
     paddingHorizontal: 16,
     paddingTop: 24,
-    paddingBottom: 32,
+    paddingBottom: 40,
     width: '100%',
-    maxWidth: 560,
+    maxWidth: PAGE_MAX_WIDTH,
     alignSelf: 'center',
   },
-  scrollWide: { maxWidth: 900 },
-  title: { fontFamily: fonts.display, fontSize: 32, letterSpacing: 1 },
-  subtitle: { fontFamily: fonts.body, fontSize: 14, marginTop: 4, marginBottom: 20 },
   card: { marginBottom: 18 },
-  reportCard: { marginTop: 18 },
+  cardTitle: { fontFamily: fonts.body, fontSize: 17, fontWeight: '700' },
+  resultHead: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 6 },
   report: { marginTop: 8, marginBottom: 14 },
-  cardTitle: { fontFamily: fonts.body, fontSize: 19, fontWeight: '700', marginBottom: 12 },
-  cardSubtitle: { fontFamily: fonts.body, fontSize: 13, marginBottom: 12 },
-  drop: {
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 24,
-    paddingHorizontal: 16,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderRadius: 14,
-  },
-  dropTitle: { fontFamily: fonts.body, fontSize: 16, fontWeight: '700' },
   folderRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderWidth: 1, borderRadius: 12 },
   folderName: { fontFamily: fonts.body, fontSize: 16, fontWeight: '700' },
   iconButton: { padding: 6 },
   meta: { fontFamily: fonts.body, fontSize: 12.5 },
-  status: { fontFamily: fonts.body, fontSize: 14, textAlign: 'center', marginBottom: 12 },
-  progressRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginBottom: 12 },
-  progressText: { fontFamily: fonts.body, fontSize: 14, flexShrink: 1 },
+  hint: { fontFamily: fonts.body, fontSize: 12.5, textAlign: 'center', marginTop: 8 },
+  status: { fontFamily: fonts.body, fontSize: 14, marginBottom: 12 },
+  center: { textAlign: 'center' },
+  runBox: { gap: 12 },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12 },
+  action: { flexGrow: 1, flexBasis: 180 },
   loadNote: { marginBottom: 12 },
   checkingRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 10 },
   notice: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 4, marginTop: 12 },

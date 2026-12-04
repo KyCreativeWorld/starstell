@@ -40,78 +40,60 @@ export function GlassCard({
   );
 }
 
-/**
- * Glossy reflection across the top half of a button, like light catching a
- * curved glass surface. Place it as the first child of a rounded container
- * with `overflow: 'hidden'`.
- */
-export function Reflection({ strength = 1 }: { strength?: number }) {
-  const { theme } = useTheme();
-  if (theme.flat) return null;
-  const top = (0.42 * strength).toFixed(2);
-  const bottom = (0.06 * strength).toFixed(2);
-  return (
-    <View
-      pointerEvents="none"
-      style={[
-        styles.reflection,
-        {
-          backgroundImage: `linear-gradient(180deg, rgba(255, 255, 255, ${top}) 0%, rgba(255, 255, 255, ${bottom}) 100%)`,
-        },
-      ]}
-    />
-  );
-}
-
 type ButtonVariant = 'primary' | 'ghost';
 
-/** Softly rounded glass button with a slight reflection. */
+/**
+ * Flat button, the same in every theme: solid (primary) or outlined (ghost),
+ * in a regular or a small size (for title-row actions). The name is kept from
+ * the earlier glass buttons so every screen picks up the new style.
+ */
 export function GlassButton({
   label,
   onPress,
   variant = 'primary',
+  size = 'md',
   disabled,
   loading,
   style,
+  accessibilityLabel,
 }: {
   label: string;
+  accessibilityLabel?: string;
   onPress: () => void;
   variant?: ButtonVariant;
+  size?: 'md' | 'sm';
   disabled?: boolean;
   loading?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
   const { theme } = useTheme();
+  const c = theme.colors;
   const isPrimary = variant === 'primary';
-  const textColor = isPrimary ? theme.colors.buttonText : theme.colors.text;
+  const textColor = isPrimary ? c.buttonText : c.primary;
 
   return (
     <Pressable
       onPress={onPress}
       disabled={disabled || loading}
       accessibilityRole="button"
-      style={({ pressed }) => [
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ disabled: !!(disabled || loading), busy: !!loading }}
+      style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
         styles.button,
-        frosted,
+        size === 'sm' && styles.buttonSm,
         {
-          backgroundColor: isPrimary ? theme.colors.buttonBg : theme.colors.glass,
-          borderColor: isPrimary
-            ? theme.flat
-              ? theme.colors.buttonBg
-              : 'rgba(255, 255, 255, 0.3)'
-            : theme.colors.glassBorder,
-          borderTopColor: theme.colors.glassHighlight,
-          opacity: disabled ? 0.5 : pressed ? 0.8 : 1,
-          transform: [{ scale: pressed ? 0.98 : 1 }],
+          backgroundColor: isPrimary ? c.buttonBg : hovered || pressed ? c.inputBg : 'transparent',
+          borderColor: isPrimary ? c.buttonBg : c.inputBorder,
+          opacity: disabled ? 0.45 : isPrimary && (hovered || pressed) ? 0.92 : 1,
+          transform: [{ translateY: pressed ? 1 : 0 }],
         },
         style,
       ]}
     >
-      <Reflection strength={isPrimary ? 1 : theme.glassReflection} />
       {loading ? (
-        <ActivityIndicator color={textColor} />
+        <ActivityIndicator color={textColor} size="small" />
       ) : (
-        <Text style={[styles.buttonText, { color: textColor }]}>{label}</Text>
+        <Text style={[styles.buttonText, size === 'sm' && styles.buttonTextSm, { color: textColor }]}>{label}</Text>
       )}
     </Pressable>
   );
@@ -128,25 +110,20 @@ const styles = StyleSheet.create({
     elevation: 2,
   },
   button: {
-    borderRadius: 8,
+    borderRadius: 10,
     borderWidth: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 20,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 46,
-    overflow: 'hidden',
+    minHeight: 42,
   },
-  reflection: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: '50%',
-  },
+  buttonSm: { borderRadius: 8, paddingVertical: 6, paddingHorizontal: 12, minHeight: 32 },
   buttonText: {
     fontFamily: fonts.body,
-    fontSize: 16,
-    fontWeight: '600',
+    fontSize: 14,
+    fontWeight: '700',
+    textAlign: 'center',
   },
+  buttonTextSm: { fontSize: 12.5 },
 });

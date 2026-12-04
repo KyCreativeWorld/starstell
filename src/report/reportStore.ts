@@ -88,6 +88,58 @@ export async function loadSavedReport(): Promise<Report | null> {
   }
 }
 
+/** A report kept in the recent-reports list, for the top bar's switcher. */
+export interface HistoryEntry {
+  id: string;
+  label: string;
+  /** When it was loaded, ISO. */
+  loadedAt: string;
+  report: Report;
+}
+
+const WEB_HISTORY_KEY = 'starstell.reportHistory';
+const NATIVE_HISTORY_FILE = 'starstell-report-history.json';
+export const HISTORY_LIMIT = 8;
+
+export const reportId = (r: Report) => `${r.importedAt}|${r.fileName}`;
+export const reportLabel = (r: Report) =>
+  r.client ?? r.title ?? r.fileName.replace(/\.(pdf|md|markdown)$/i, '');
+
+export async function loadHistory(): Promise<HistoryEntry[]> {
+  try {
+    let json: string | null = null;
+    if (Platform.OS === 'web') json = globalThis.localStorage?.getItem(WEB_HISTORY_KEY) ?? null;
+    else {
+      const f = new File(Paths.document, NATIVE_HISTORY_FILE);
+      if (f.exists) json = await f.text();
+    }
+    const list = json ? JSON.parse(json) : [];
+    return Array.isArray(list) ? list.filter((e) => e && typeof e.id === 'string' && isReport(e.report)) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Saves the list, dropping the oldest entries if storage is full. */
+export async function saveHistory(entries: HistoryEntry[]): Promise<HistoryEntry[]> {
+  let list = entries.slice(0, HISTORY_LIMIT);
+  while (list.length) {
+    try {
+      const json = JSON.stringify(list);
+      if (Platform.OS === 'web') globalThis.localStorage?.setItem(WEB_HISTORY_KEY, json);
+      else {
+        const f = new File(Paths.document, NATIVE_HISTORY_FILE);
+        if (!f.exists) f.create();
+        await f.write(json);
+      }
+      return list;
+    } catch {
+      list = list.slice(0, -1);
+    }
+  }
+  return list;
+}
+
 export async function saveReport(report: Report): Promise<void> {
   const json = JSON.stringify(report);
   try {

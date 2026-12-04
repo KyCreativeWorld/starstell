@@ -3,6 +3,8 @@ import { KeyboardAvoidingView, Linking, Platform, ScrollView, StyleSheet, Text, 
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
 import { GlassButton, GlassCard } from '../components/Glass';
+import { FORM_MAX_WIDTH, PageHeader } from '../components/PageHeader';
+import { useToast } from '../components/Toast';
 import { Field } from '../components/Field';
 import { storage, STORAGE_KEYS } from '../storage';
 import { detectProvider } from '../aiProvider';
@@ -28,6 +30,7 @@ export function SettingsScreen() {
   const { theme } = useTheme();
   const c = theme.colors;
   const { savedAi, loaded, setSavedAi } = useAiConfig();
+  const toast = useToast();
 
   const [ai, setAi] = useState<AIConfig>(savedAi);
   const [sf, setSf] = useState<SalesforceConfig>(EMPTY_SF);
@@ -48,7 +51,8 @@ export function SettingsScreen() {
   const handleSaveProfile = async () => {
     try {
       await saveProfile(profile);
-      setProfileStatus({ kind: 'success', message: 'Profile saved.' });
+      setProfileStatus(null);
+      toast('Profile saved.');
     } catch {
       setProfileStatus({ kind: 'error', message: 'Could not save. Please try again.' });
     }
@@ -122,7 +126,8 @@ export function SettingsScreen() {
       setAi(trimmedAi);
       setSavedAi(trimmedAi);
       setSf(trimmedSf);
-      setStatus({ kind: 'success', message: 'Connections saved.' });
+      setStatus(null);
+      toast('Connections saved.');
     } catch {
       setStatus({ kind: 'error', message: 'Could not save. Please try again.' });
     } finally {
@@ -138,7 +143,8 @@ export function SettingsScreen() {
     setAi(EMPTY_AI);
     setSavedAi(EMPTY_AI);
     setSf(EMPTY_SF);
-    setStatus({ kind: 'success', message: 'Saved connections cleared.' });
+    setStatus(null);
+      toast('Saved connections cleared.');
   };
 
   const handleSaveFolder = async () => {
@@ -151,10 +157,8 @@ export function SettingsScreen() {
     try {
       await saveFolderUrl(folder);
       setFolder(folder.trim());
-      setFolderStatus({
-        kind: 'success',
-        message: folder.trim() ? 'Data folder saved.' : 'Data folder removed.',
-      });
+      setFolderStatus(null);
+      toast(folder.trim() ? 'Data folder saved.' : 'Data folder removed.');
     } catch {
       setFolderStatus({ kind: 'error', message: 'Could not save. Please try again.' });
     } finally {
@@ -170,7 +174,7 @@ export function SettingsScreen() {
       if (!picked) return;
       await saveFolderUrl(picked.url);
       setFolder(picked.url);
-      setFolderStatus({ kind: 'success', message: `Linked to “${picked.name}”. Audit results will be saved there.` });
+      toast(`Linked to “${picked.name}”. Audit results will be saved there.`);
     } catch (e) {
       setFolderStatus({
         kind: 'error',
@@ -194,10 +198,10 @@ export function SettingsScreen() {
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.title, { color: c.text }]}>Settings</Text>
-        <Text style={[styles.subtitle, { color: c.mutedText }]}>
-          Your profile and the connections Starstell uses for chat, report data and organizational data.
-        </Text>
+        <PageHeader
+          title="Settings"
+          subtitle="Your profile and the connections Starstell uses for chat, report data and organizational data."
+        />
 
         <GlassCard style={styles.card}>
           <View style={styles.profileHead}>
@@ -359,11 +363,9 @@ const styles = StyleSheet.create({
     paddingTop: 24,
     paddingBottom: 32,
     width: '100%',
-    maxWidth: 560,
+    maxWidth: FORM_MAX_WIDTH,
     alignSelf: 'center',
   },
-  title: { fontFamily: fonts.display, fontSize: 32, letterSpacing: 1 },
-  subtitle: { fontFamily: fonts.body, fontSize: 14, marginTop: 4, marginBottom: 20 },
   card: { marginBottom: 18 },
   cardTitle: { fontFamily: fonts.body, fontSize: 19, fontWeight: '700' },
   cardSubtitle: { fontFamily: fonts.body, fontSize: 13, marginTop: 4, marginBottom: 16 },

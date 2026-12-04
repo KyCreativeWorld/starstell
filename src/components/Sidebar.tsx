@@ -10,13 +10,13 @@ import { AUDIT_PAGES, type AuditPage } from '../audit/auditPages';
 // The cyan logo without its square, so it sits directly on every theme's sidebar color.
 const LOGO = require('../../assets/logo/transparent-256.png');
 
-export type TabName = 'home' | 'report' | 'bottlenecks' | 'employees' | 'timelines' | 'solutions' | 'audit' | 'settings';
+export type TabName = 'home' | 'report' | 'bottlenecks' | 'skills' | 'timelines' | 'solutions' | 'audit' | 'settings';
 
 const TABS: { name: TabName; label: string; icon: IconName }[] = [
   { name: 'home', label: 'Dashboard', icon: 'dashboard' },
   { name: 'report', label: 'Report', icon: 'report' },
   { name: 'bottlenecks', label: 'Bottlenecks', icon: 'bottleneck' },
-  { name: 'employees', label: 'Employees', icon: 'people' },
+  { name: 'skills', label: 'Skills', icon: 'people' },
   { name: 'timelines', label: 'Timelines', icon: 'timeline' },
   { name: 'solutions', label: 'Solutions', icon: 'solutions' },
   { name: 'audit', label: 'Audit', icon: 'audit' },

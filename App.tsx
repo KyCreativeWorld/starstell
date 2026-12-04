@@ -13,7 +13,7 @@ import { SettingsScreen } from './src/screens/SettingsScreen';
 import { SolutionsScreen, type SolutionFocus } from './src/screens/SolutionsScreen';
 import { BottlenecksScreen } from './src/screens/BottlenecksScreen';
 import { AuditScreen } from './src/screens/AuditScreen';
-import { EmployeesScreen } from './src/screens/EmployeesScreen';
+import { SkillsScreen } from './src/screens/SkillsScreen';
 import { TimelinesScreen } from './src/screens/TimelinesScreen';
 import type { AuditPage } from './src/audit/auditPages';
 import { ErrorBoundary } from './src/components/ErrorBoundary';
@@ -21,6 +21,8 @@ import { AiConfigProvider } from './src/settings/AiConfigContext';
 import { DataFolderProvider } from './src/settings/DataFolderContext';
 import { ProfileProvider } from './src/settings/ProfileContext';
 import { ReportProvider } from './src/report/ReportContext';
+import { ToastProvider } from './src/components/Toast';
+import { EvidenceProvider } from './src/evidence/EvidenceContext';
 
 function Root() {
   const { theme } = useTheme();
@@ -30,16 +32,17 @@ function Root() {
   const [reportFocus, setReportFocus] = useState<ReportFocus | null>(null);
   const [solutionFocus, setSolutionFocus] = useState<SolutionFocus | null>(null);
   const [auditPage, setAuditPage] = useState<AuditPage>('new');
-  /** Employee whose page is open on the Employees tab (null = the list). */
-  const [employeeId, setEmployeeId] = useState<string | null>(null);
   const compact = width < SIDEBAR_COLLAPSE_BELOW;
 
   const navigate = (target: SearchTarget) => {
     setTab(target.tab);
     if (target.teamId) setReportFocus({ teamId: target.teamId, bottleneckId: target.bottleneckId });
     if (target.solutionKey) setSolutionFocus({ key: target.solutionKey });
-    if (target.tab === 'employees') setEmployeeId(target.employeeId ?? null);
+    if (target.auditPage) setAuditPage(target.auditPage);
   };
+  const startAudit = () => navigate({ tab: 'audit', auditPage: 'new' });
+  /** Tab links from screens; "audit" opens New audit. */
+  const goTab = (t: TabName) => (t === 'audit' ? startAudit() : setTab(t));
 
   return (
     <View style={[styles.root, styles.row, { backgroundColor: theme.colors.background }]}>
@@ -51,11 +54,11 @@ function Root() {
       {theme.stars ? <StarField /> : null}
       <Sidebar tab={tab} onChange={setTab} compact={compact} auditPage={auditPage} onAuditPage={setAuditPage} />
       <View style={styles.root}>
-        <AppHeader onNavigate={navigate} compact={width < 600} />
+        <AppHeader onNavigate={navigate} compact={width < 700} medium={width < 1100} />
         <View style={[styles.root, { paddingBottom: insets.bottom, paddingRight: insets.right }]}>
           {/* Screens stay mounted so the chat and the selected team survive tab switches. */}
           <View style={[styles.root, tab !== 'home' && styles.hidden]}>
-            <DashboardScreen onNavigate={setTab} />
+            <DashboardScreen onNavigate={goTab} />
           </View>
           <View style={[styles.root, tab !== 'report' && styles.hidden]}>
             <ReportScreen active={tab === 'report'} focus={reportFocus} />
@@ -68,31 +71,27 @@ function Root() {
                   setTab('solutions');
                 }}
                 onOpenReport={() => setTab('report')}
+                onStartAudit={startAudit}
               />
             </View>
           ) : null}
-          {tab === 'employees' ? (
+          {tab === 'skills' ? (
             <View style={styles.root}>
-              <EmployeesScreen employeeId={employeeId} onSelect={setEmployeeId} />
+              <SkillsScreen onOpenReport={() => setTab('report')} onStartAudit={startAudit} />
             </View>
           ) : null}
           {tab === 'timelines' ? (
             <View style={styles.root}>
-              <TimelinesScreen
-                onOpenEmployee={(id) => {
-                  setEmployeeId(id);
-                  setTab('employees');
-                }}
-              />
+              <TimelinesScreen />
             </View>
           ) : null}
           {tab === 'solutions' ? (
             <View style={styles.root}>
-              <SolutionsScreen focusKey={solutionFocus} onOpenReport={() => setTab('report')} />
+              <SolutionsScreen focusKey={solutionFocus} onOpenReport={() => setTab('report')} onStartAudit={startAudit} />
             </View>
           ) : null}
           <View style={[styles.root, tab !== 'audit' && styles.hidden]}>
-            <AuditScreen page={auditPage} onNavigate={setTab} />
+            <AuditScreen page={auditPage} onNavigate={goTab} onAuditPage={setAuditPage} />
           </View>
           {tab === 'settings' ? (
             <View style={styles.root}>
@@ -111,15 +110,19 @@ export default function App() {
     <ErrorBoundary>
       <SafeAreaProvider>
         <ThemeProvider>
+          <ToastProvider>
           <AiConfigProvider>
             <DataFolderProvider>
               <ProfileProvider>
                 <ReportProvider>
-                  <Root />
+                  <EvidenceProvider>
+                    <Root />
+                  </EvidenceProvider>
                 </ReportProvider>
               </ProfileProvider>
             </DataFolderProvider>
           </AiConfigProvider>
+          </ToastProvider>
         </ThemeProvider>
       </SafeAreaProvider>
     </ErrorBoundary>

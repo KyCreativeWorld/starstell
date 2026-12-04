@@ -88,4 +88,29 @@ export interface Report {
   notes: string[];
   /** Set when the report was computed by the on-device engine (src/engine), not read from a PDF. */
   engine?: EngineResult;
+  /** Set when the report came from an audit run in this app (full, demo or engine). */
+  audit?: AuditRunInfo;
+}
+
+/** A saved file record an audit's report cites (e.g. "F3:R12"). */
+export interface CitedRecord {
+  file: string;
+  /** csv, ics, pdf, text or json. */
+  kind: string;
+  text: string;
+  cells?: Record<string, string>;
+}
+
+/** How an audit run went, saved with its report for the Audit pages. */
+export interface AuditRunInfo {
+  kind: 'full' | 'demo' | 'engine';
+  name: string;
+  startedAt: string;
+  finishedAt: string;
+  model?: string;
+  steps: { phase: number; step: number; title: string; status: 'done' | 'skipped' | 'failed' | 'not run'; detail?: string }[];
+  /** The files the audit read. */
+  files: { id: string; path: string; kind: string; records: number }[];
+  /** Only the records the report cites, so their evidence opens after a reload. */
+  records: Record<string, CitedRecord>;
 }

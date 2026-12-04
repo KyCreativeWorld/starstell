@@ -10,8 +10,8 @@ import type { TabName } from '../components/Sidebar';
 import { formatCount, formatHours, formatMoney } from '../report/format';
 import { costByTeam, planSummary, solutionKey, sumOf } from '../report/solutions';
 import type { Report } from '../report/types';
+import type { AuditPage } from '../audit/auditPages';
 import { EMP_TEAMS, EMPLOYEES } from '../employees/sampleData';
-import { employeeStats } from '../employees/stats';
 
 /** Where a search result takes you. */
 export interface SearchTarget {
@@ -20,8 +20,8 @@ export interface SearchTarget {
   bottleneckId?: string;
   /** Solution to scroll to on the Solutions tab. */
   solutionKey?: string;
-  /** Employee page to open on the Employees tab. */
-  employeeId?: string;
+  /** Page to open on the Audit tab. */
+  auditPage?: AuditPage;
 }
 
 export interface SearchResult {
@@ -45,59 +45,32 @@ const PAGES: SearchResult[] = [
   { key: 'p-dash', kind: 'Page', label: 'Dashboard', detail: 'Cards, charts and chat', keywords: 'home overview', target: { tab: 'home' } },
   { key: 'p-report', kind: 'Page', label: 'Report', detail: 'Constellation, line-up and PDF', keywords: 'teams pdf constellation', target: { tab: 'report' } },
   { key: 'p-bottlenecks', kind: 'Page', label: 'Bottlenecks', detail: 'Every bottleneck at a glance', keywords: 'problems issues annual cost hours lost', target: { tab: 'bottlenecks' } },
-  { key: 'p-employees', kind: 'Page', label: 'Employees', detail: 'Day timelines, time lost and deals', keywords: 'people staff team', target: { tab: 'employees' } },
+  { key: 'p-skills', kind: 'Page', label: 'Skills', detail: 'Team skills and reskilling', keywords: 'people staff team training reskilling', target: { tab: 'skills' } },
   { key: 'p-timelines', kind: 'Page', label: 'Timelines', detail: 'Average workday by team', keywords: 'workday schedule meetings', target: { tab: 'timelines' } },
   { key: 'p-solutions', kind: 'Page', label: 'Solutions', detail: 'Charts and every solution option', keywords: 'fixes options vendors tools savings payback upfront', target: { tab: 'solutions' } },
-  { key: 'p-audit', kind: 'Page', label: 'Audit', detail: 'Audits, checklists and findings', target: { tab: 'audit' } },
+  { key: 'p-audit', kind: 'Page', label: 'New audit', detail: 'Run a full or demo audit', keywords: 'audit demo start', target: { tab: 'audit', auditPage: 'new' } },
+  { key: 'p-audit-history', kind: 'Page', label: 'Audit history', detail: 'Past audits and their results', keywords: 'audit runs', target: { tab: 'audit', auditPage: 'history' } },
+  { key: 'p-audit-evidence', kind: 'Page', label: 'Evidence', detail: 'Source files and excerpts', keywords: 'audit sources files excerpts', target: { tab: 'audit', auditPage: 'evidence' } },
+  { key: 'p-audit-evaluation', kind: 'Page', label: 'Evaluation', detail: 'Run quality and checks', keywords: 'audit quality tests checks', target: { tab: 'audit', auditPage: 'evaluation' } },
   { key: 'p-settings', kind: 'Page', label: 'Settings', detail: 'AI model, report data, Salesforce, profile', target: { tab: 'settings' } },
   { key: 'p-folder', kind: 'Setting', label: 'Data folder link', detail: 'CSV files for the report', target: { tab: 'settings' } },
   { key: 'p-ai', kind: 'Setting', label: 'AI API key', keywords: 'model claude anthropic', target: { tab: 'settings' } },
   { key: 'p-profile', kind: 'Setting', label: 'Profile', detail: 'Your name and role', target: { tab: 'settings' } },
 ];
 
-/** Sample employee data: always available, with or without a report. */
-function employeeItems(): SearchResult[] {
-  const stats = EMPLOYEES.map((e) => employeeStats(e.id));
-  const hours = stats.reduce((s, x) => s + x.hoursLostPerWeek, 0);
-  const cost = stats.reduce((s, x) => s + x.costPerYear, 0);
-  const items: SearchResult[] = [
-    {
-      key: 'm-emp-cost',
-      kind: 'Metric',
-      label: `Employee lost-time cost · ${money(cost)}/yr`,
-      detail: `${EMPLOYEES.length} employees · ${hours} h/wk lost`,
-      keywords: 'annual cost total cost yearly hours lost employees',
-      target: { tab: 'employees' },
-    },
-  ];
-  for (const t of EMP_TEAMS) {
-    const members = stats.filter((s) => s.employee.teamId === t.id);
-    items.push({
+/** Sample team timelines: always available, with or without a report. */
+function teamTimelineItems(): SearchResult[] {
+  return EMP_TEAMS.map((t) => {
+    const members = EMPLOYEES.filter((e) => e.teamId === t.id);
+    return {
       key: `et-${t.id}`,
       kind: 'Team',
       label: t.name,
-      detail: join(`${members.length} employees`, 'Workday timelines'),
-      keywords: 'team timelines',
-      body: [section('Members', members.map((m) => m.employee.name).join(', '))!],
+      detail: join(`${members.length} people`, 'Workday timelines'),
+      keywords: 'team timelines workday',
       target: { tab: 'timelines' },
-    });
-  }
-  for (const s of stats) {
-    items.push({
-      key: `e-${s.employee.id}`,
-      kind: 'Employee',
-      label: s.employee.name,
-      detail: join(s.employee.role, s.teamName, `${money(s.costPerYear)}/yr lost`),
-      keywords: 'employee person annual cost hours lost',
-      body: defined([
-        section('Bottlenecks', s.bottlenecks.map((b) => b.name).join(', ')),
-        section('Deals', s.deals.map((d) => d.name).join(', ')),
-        section('Projects', s.projects.map((p) => p.name).join(', ')),
-      ]),
-      target: { tab: 'employees', employeeId: s.employee.id },
-    });
-  }
-  return items;
+    };
+  });
 }
 
 /** Headline numbers from the report, each pointing at the screen that shows it. */
@@ -171,7 +144,7 @@ function metricItems(report: Report): SearchResult[] {
 }
 
 export function buildIndex(report: Report | null): SearchResult[] {
-  if (!report) return [...PAGES, ...employeeItems()];
+  if (!report) return [...PAGES, ...teamTimelineItems()];
 
   const items: SearchResult[] = metricItems(report);
   const teamCost = new Map(costByTeam(report).map((t) => [t.id, t.value]));
@@ -226,7 +199,7 @@ export function buildIndex(report: Report | null): SearchResult[] {
       });
     }
   }
-  return [...items, ...PAGES, ...employeeItems()];
+  return [...items, ...PAGES, ...teamTimelineItems()];
 }
 
 // ---- matching ----

@@ -49,6 +49,10 @@ export interface Theme {
     buttonText: string;
     success: string;
     danger: string;
+    /** Green for good news (recommended, healthy): status badges. */
+    good: string;
+    /** Amber for caution (deferred, partial): status badges. */
+    warn: string;
     shadow: string;
   };
 }
@@ -89,6 +93,8 @@ const cyan: Theme = {
     buttonText: '#eef4f6',
     success: '#3d6069',
     danger: '#a14a4a',
+    good: '#3c7a4e',
+    warn: '#9a6614',
     shadow: '#3d6069',
   },
 };
@@ -128,6 +134,8 @@ const lightCalm: Theme = {
     buttonText: '#ffffff',
     success: '#0f6b7c',
     danger: '#b0453f',
+    good: '#2f7d4f',
+    warn: '#9a6110',
     shadow: '#16343b',
   },
 };
@@ -168,6 +176,8 @@ const lavenderSpace: Theme = {
     buttonText: '#1b1b1e',
     success: '#c9e8c4',
     danger: '#f2a7a7',
+    good: '#c9e8c4',
+    warn: '#f2d58c',
     shadow: '#000000',
   },
 };
@@ -217,6 +227,8 @@ const safeSpace: Theme = {
     buttonText: '#fbfaff',
     success: '#c9e8c4',
     danger: '#f2a7a7',
+    good: '#c9e8c4',
+    warn: '#f2d58c',
     shadow: '#000000',
   },
 };

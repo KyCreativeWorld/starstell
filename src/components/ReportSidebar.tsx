@@ -13,7 +13,6 @@ import {
   type ReportFilters,
 } from '../report/filters';
 import type { Report } from '../report/types';
-import { canExportReport, downloadReport } from '../report/exportReport';
 
 interface Props {
   report: Report;
@@ -83,12 +82,6 @@ export function ReportSidebar({
         ) : null}
       </View>
       {subtitle ? <Text style={[styles.small, { color: c.mutedText }]}>{subtitle}</Text> : null}
-      {canExportReport ? (
-        <View style={styles.buttons}>
-          <GlassButton label="Export PDF" onPress={() => downloadReport(report, 'pdf')} style={styles.button} />
-          <GlassButton label="Markdown" variant="ghost" onPress={() => downloadReport(report, 'md')} style={styles.button} />
-        </View>
-      ) : null}
       <View style={styles.buttons}>
         <GlassButton
           label={reading ? 'Reading…' : 'Replace'}

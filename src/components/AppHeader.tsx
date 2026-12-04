@@ -7,18 +7,26 @@ import { useReport } from '../report/ReportContext';
 import { initials, useProfile } from '../settings/ProfileContext';
 import { buildIndex, search, type SearchResult, type SearchTarget } from '../search/searchIndex';
 import { Icon } from './Icon';
+import { GlassButton } from './Glass';
+import { ModelBadge, ReportSwitcher } from './HeaderControls';
 
 export type { SearchTarget };
 
 export const HEADER_HEIGHT = 60;
 
-/** Top bar: search, settings, profile. Renders its results dropdown over the page below. */
+/**
+ * Top bar: search, then the loaded-report switcher, AI model badge and
+ * "+ New audit", then settings and profile. Renders its dropdowns over the page below.
+ * `compact` (phones) keeps only search, settings and profile; `medium` drops the badge.
+ */
 export function AppHeader({
   onNavigate,
   compact,
+  medium = false,
 }: {
   onNavigate: (target: SearchTarget) => void;
   compact: boolean;
+  medium?: boolean;
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
@@ -112,6 +120,19 @@ export function AppHeader({
         </View>
 
         <View style={styles.spacer} />
+
+        {!compact ? (
+          <>
+            <ReportSwitcher menuTop={insets.top + HEADER_HEIGHT - 4} menuRight={insets.right + 24} />
+            {!medium ? <ModelBadge onPress={() => onNavigate({ tab: 'settings' })} /> : null}
+            <GlassButton
+              label="+ New audit"
+              size="sm"
+              onPress={() => onNavigate({ tab: 'audit', auditPage: 'new' })}
+              accessibilityLabel="Start a new audit"
+            />
+          </>
+        ) : null}
 
         <Pressable
           onPress={() => onNavigate({ tab: 'settings' })}

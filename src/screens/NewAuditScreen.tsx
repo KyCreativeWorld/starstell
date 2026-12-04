@@ -3,13 +3,24 @@ import { ActivityIndicator, KeyboardAvoidingView, Linking, Platform, Pressable, 
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
 import { GlassButton, GlassCard } from '../components/Glass';
+import { PAGE_MAX_WIDTH, PageHeader } from '../components/PageHeader';
+import { Badge } from '../components/ui/Badge';
+import { ProgressBar } from '../components/ui/Bars';
+import { useToast } from '../components/Toast';
+import { useEvidence } from '../evidence/EvidenceContext';
 import { Field } from '../components/Field';
 import { Icon } from '../components/Icon';
 import { type AuditFolder, FolderPickError, pickAuditFolder, releaseAuditFolder } from '../audit/folderPicker';
 import { MAX_AUDIT_FILES } from '../audit/folderPicker.types';
-import { readAuditFiles } from '../audit/readAuditFiles';
+import { readAuditFiles, type ReadResult } from '../audit/readAuditFiles';
+import { buildRunInfo } from '../audit/runInfo';
 import { AuditRunError, createModelClient, estimateTokens } from '../audit/pipeline/modelClient';
 import { runAuditPipeline, type StepStatus } from '../audit/pipeline/runPipeline';
+import { STEPS, stepPrompt } from '../audit/pipeline/steps';
+import type { AuditPage } from '../audit/auditPages';
+import { AuditPills, StepCard, StepGrid, StepRow, type StepRowStatus } from '../audit/ui/AuditUi';
+import { AuditDropZone } from '../audit/ui/AuditDropZone';
+import type { ReadDrop } from '../audit/ui/dropFiles';
 import { canDownload, downloadFiles } from '../audit/download';
 import { createDriveFolder, DriveError, driveAvailable, getDriveToken, preloadDrive, uploadToDrive } from '../audit/googleDrive';
 import type { DriveFile, DriveFolder } from '../audit/googleDrive.types';
@@ -57,13 +68,6 @@ interface Finished {
   report?: { markdown: string; title: string };
 }
 
-const STATUS_LABEL: Record<StepStatus['status'], string> = {
-  done: 'Done',
-  skipped: 'Skipped',
-  failed: 'Failed',
-  'not run': 'Not run',
-};
-
 function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
@@ -72,7 +76,17 @@ function formatBytes(n: number): string {
 }
 
 /** Start a new audit: name it and choose the folder of files to audit. */
-export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => void }) {
+export function NewAuditScreen({
+  onNavigate,
+  headerActions,
+  onAuditPage,
+}: {
+  onNavigate?: (tab: TabName) => void;
+  /** Shown on the right of the title row (the Full audit / Demo toggle). */
+  headerActions?: React.ReactNode;
+  /** Opens another Audit page from the pills at the top (pills are hidden without it). */
+  onAuditPage?: (page: AuditPage) => void;
+}) {
   const { theme } = useTheme();
   const c = theme.colors;
 
@@ -86,6 +100,8 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
   const { savedAi } = useAiConfig();
   const { folderUrl } = useDataFolder();
   const { setReport } = useReport();
+  const toast = useToast();
+  const { registerFiles } = useEvidence();
   /** The folder holds a normalized company export, so the on-device engine can run it. */
   const engineFiles = useMemo(() => (folder ? findEngineFiles(folder.files) : null), [folder]);
 
@@ -97,11 +113,12 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
   const folderRef = useRef<AuditFolder | null>(null);
   useEffect(() => () => releaseAuditFolder(folderRef.current), []);
 
-  const choose = async () => {
+  /** Takes a folder from the picker or from files dropped on the page. */
+  const load = async (get: () => Promise<AuditFolder | null>) => {
     setStatus(null);
     setPicking(true);
     try {
-      const picked = await pickAuditFolder();
+      const picked = await get();
       if (!picked) return;
       if (!picked.files.length) {
         setStatus({ kind: 'error', message: 'That folder has no files in it.' });
@@ -119,6 +136,11 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
     } finally {
       setPicking(false);
     }
+  };
+
+  const choose = () => load(pickAuditFolder);
+  const drop = (read: ReadDrop) => {
+    if (!running) void load(read);
   };
 
   const remove = () => {
@@ -153,6 +175,7 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
     setStatus(null);
     setFinished(null);
     const startedAt = new Date();
+    let readData: ReadResult | undefined;
     const controller = new AbortController();
     abortRef.current = controller;
     const run: Finished = { name: auditName, steps: [], phases: [] };
@@ -186,7 +209,10 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
       const data = await readAuditFiles(folder.files, (done, total) =>
         setProgress({ message: `Reading files… ${done} of ${total}` }),
       );
+      readData = data;
       if (controller.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+      // Lets evidence handles in the results (F3:R12) open their records.
+      registerFiles(data.files);
 
       const result = await runAuditPipeline({
         client,
@@ -231,6 +257,16 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
             { kind: 'markdown', text: markdown, fileName: `${title}.md` },
             { client, onProgress: (message) => setProgress({ message }) },
           );
+          // Saved with the report: the run's steps, and the file records it cites (for Evidence and Evaluation).
+          imported.report.audit = buildRunInfo({
+            kind: 'full',
+            name: auditName,
+            startedAt,
+            model: savedAi.model.trim() || undefined,
+            steps: run.steps.map((s) => ({ phase: s.phase, step: s.step, title: s.title, status: s.status, detail: s.reason })),
+            data: readData,
+            citedIn: [markdown, ...run.phases.flatMap((p) => p.files.map((f) => (typeof f.content === 'string' ? f.content : '')))],
+          });
           setReport(imported.report);
           run.loadedReport = `Loaded into the Report tab: ${imported.report.bottlenecks.length} bottlenecks across ${imported.report.teams.length} teams.`;
         }
@@ -249,6 +285,7 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
           : 'Set a Google Drive data folder in Settings to save results there.';
     }
     setFinished({ ...run });
+    toast(run.loadedReport ? 'Audit finished · report loaded' : 'Audit finished');
   };
 
   /**
@@ -260,6 +297,7 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
     setStatus(null);
     setFinished(null);
     const run: Finished = { name: auditName, steps: [], phases: [], engine: true };
+    const engineStartedAt = new Date();
     try {
       // Sign in first, while this is still a button press: browsers block the popup later.
       if (driveTarget) {
@@ -278,6 +316,12 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
         prompts: 0,
       }));
       const report = engineResultToReport(result, `${auditName} (Starstell engine)`);
+      report.audit = buildRunInfo({
+        kind: 'engine',
+        name: auditName,
+        startedAt: engineStartedAt,
+        steps: result.steps.map((s) => ({ phase: s.phase, step: s.step, title: s.title, status: s.status, detail: s.detail })),
+      });
       await rememberReportPdf(report);
       setReport(report);
       run.report = { markdown: reportToMarkdown(report), title: reportBaseName(report) };
@@ -316,6 +360,7 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
       return;
     }
     setFinished({ ...run });
+    toast(run.loadedReport ? 'Audit finished · report loaded' : 'Audit finished');
   };
 
   /** Retries saving any phases that didn't reach Drive. Runs from a button press, so sign-in can open. */
@@ -347,148 +392,222 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
   const totalSize = folder?.files.reduce((sum, f) => sum + f.size, 0) ?? 0;
   const truncated = (folder?.files.length ?? 0) >= MAX_AUDIT_FILES;
 
+  const engineRun = !!engineFiles;
+  const liveRows = running && !engineRun ? liveStepRows(progress.message) : null;
+  const finishedRows = finished?.steps.map(rowFromStatus) ?? [];
+  const finishedCounted = finished?.steps.filter((s) => s.status !== 'skipped') ?? [];
+  const finishedDone = finishedCounted.filter((s) => s.status === 'done').length;
+
+  const details = (
+    <StepCard n={1} title="Details" subtitle="Name the audit so you can find it later.">
+      <Field
+        label="Audit name"
+        value={name}
+        onChangeText={(v) => {
+          setName(v);
+          setStatus(null);
+        }}
+        placeholder="e.g. Q3 operations review"
+        autoCapitalize="sentences"
+      />
+    </StepCard>
+  );
+
+  const data = (
+    <StepCard n={2} title="Choose data" subtitle="Every file inside the folder, including subfolders, is included.">
+      {folder ? (
+        <View>
+          <View style={[styles.folderRow, { borderColor: c.inputBorder, backgroundColor: c.inputBg }]}>
+            <Icon name="folder" color={c.primary} size={28} />
+            <View style={styles.flex}>
+              <Text style={[styles.folderName, { color: c.text }]} numberOfLines={1}>
+                {folder.name}
+              </Text>
+              <Text style={[styles.meta, { color: c.mutedText }]}>
+                {folder.files.length}
+                {truncated ? '+' : ''} {folder.files.length === 1 ? 'file' : 'files'} · {formatBytes(totalSize)}
+              </Text>
+            </View>
+            <Pressable
+              onPress={remove}
+              disabled={running}
+              accessibilityRole="button"
+              accessibilityLabel="Remove folder"
+              hitSlop={10}
+              style={styles.iconButton}
+            >
+              <Icon name="close" color={c.mutedText} size={18} />
+            </Pressable>
+          </View>
+
+          <View style={styles.fileList}>
+            {folder.files.slice(0, PREVIEW_COUNT).map((f) => (
+              <View key={f.path} style={styles.fileRow}>
+                <Text style={[styles.filePath, { color: c.text }]} numberOfLines={1}>
+                  {f.path}
+                </Text>
+                <Text style={[styles.meta, { color: c.mutedText }]}>{formatBytes(f.size)}</Text>
+              </View>
+            ))}
+            {folder.files.length > PREVIEW_COUNT ? (
+              <Text style={[styles.meta, { color: c.mutedText }]}>and {folder.files.length - PREVIEW_COUNT} more</Text>
+            ) : null}
+          </View>
+
+          {engineFiles ? (
+            <View style={[styles.engineNote, { borderColor: c.primary }]}>
+              <Text style={[styles.engineNoteTitle, { color: c.text }]}>Starstell engine data found</Text>
+              <Text style={[styles.meta, { color: c.mutedText }]}>
+                This folder has {Object.keys(engineFiles).sort().join(', ')}. The audit is computed on this device with no AI model,
+                and the results load into Dashboard, Bottlenecks and Solutions, replacing the current report.
+              </Text>
+            </View>
+          ) : null}
+
+          <GlassButton label="Choose a different folder" variant="ghost" onPress={choose} loading={picking} disabled={running} />
+        </View>
+      ) : (
+        <AuditDropZone
+          onChoose={choose}
+          onDrop={drop}
+          picking={picking}
+          disabled={running}
+          hint="Files are read on this device."
+        />
+      )}
+    </StepCard>
+  );
+
+  const run = (
+    <StepCard
+      n={3}
+      title="Run"
+      subtitle={
+        engineFiles
+          ? 'Runs the Starstell engine on this device. No AI key is needed.'
+          : driveTarget
+            ? 'Runs every step that has a prompt, one at a time, and saves to a new folder in your Google Drive data folder after each phase.'
+            : canDownload
+              ? 'Results can be downloaded when the audit finishes. Set a Google Drive data folder in Settings to save them there.'
+              : 'Saving results works in the web version for now.'
+      }
+    >
+      {status ? (
+        <Text
+          style={[styles.status, { color: status.kind === 'success' ? c.success : c.danger }]}
+          accessibilityLiveRegion="polite"
+        >
+          {status.message}
+        </Text>
+      ) : null}
+      {running ? (
+        <GlassButton label="Cancel" variant="ghost" onPress={cancel} />
+      ) : (
+        <GlassButton label="Start audit" onPress={start} disabled={!folder} />
+      )}
+      {!folder && !running ? (
+        <Text style={[styles.hint, { color: c.mutedText }]}>Choose the data in step 2 first.</Text>
+      ) : null}
+    </StepCard>
+  );
+
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        <Text style={[styles.title, { color: c.text }]}>Start a new audit</Text>
-        <Text style={[styles.subtitle, { color: c.mutedText }]}>
-          Choose the folder of files you want audited. Files are read on this device.
-        </Text>
+        {onAuditPage ? <AuditPills active="new" onChange={onAuditPage} /> : null}
+        <PageHeader
+          title="New audit"
+          subtitle="Choose the folder of files you want audited. Files are read on this device."
+          actions={headerActions}
+        />
 
-        <GlassCard style={styles.card}>
-          <Text style={[styles.cardTitle, { color: c.text }]}>Details</Text>
-          <Field
-            label="Audit name"
-            value={name}
-            onChangeText={(v) => {
-              setName(v);
-              setStatus(null);
-            }}
-            placeholder="e.g. Q3 operations review"
-            autoCapitalize="sentences"
-          />
-        </GlassCard>
+        <StepGrid details={details} data={data} run={run} />
 
-        <GlassCard style={styles.card}>
-          <Text style={[styles.cardTitle, { color: c.text }]}>Folder to audit</Text>
-          <Text style={[styles.cardSubtitle, { color: c.mutedText }]}>
-            Every file inside the folder, including subfolders, is included.
-          </Text>
-
-          {folder ? (
-            <View>
-              <View style={[styles.folderRow, { borderColor: c.inputBorder, backgroundColor: c.inputBg }]}>
-                <Icon name="folder" color={c.primary} size={28} />
-                <View style={styles.flex}>
-                  <Text style={[styles.folderName, { color: c.text }]} numberOfLines={1}>
-                    {folder.name}
-                  </Text>
-                  <Text style={[styles.meta, { color: c.mutedText }]}>
-                    {folder.files.length}
-                    {truncated ? '+' : ''} {folder.files.length === 1 ? 'file' : 'files'} · {formatBytes(totalSize)}
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={remove}
-                  disabled={running}
-                  accessibilityRole="button"
-                  accessibilityLabel="Remove folder"
-                  hitSlop={10}
-                  style={styles.iconButton}
-                >
-                  <Icon name="close" color={c.mutedText} size={18} />
-                </Pressable>
+        {running ? (
+          <GlassCard style={styles.card}>
+            <View style={styles.resultHead}>
+              <View style={styles.flex}>
+                <Text style={[styles.cardTitle, { color: c.text }]}>Audit progress</Text>
+                <Text style={[styles.meta, { color: c.mutedText }]} numberOfLines={1}>
+                  {name.trim() || folder?.name}
+                </Text>
               </View>
-
-              <View style={styles.fileList}>
-                {folder.files.slice(0, PREVIEW_COUNT).map((f) => (
-                  <View key={f.path} style={styles.fileRow}>
-                    <Text style={[styles.filePath, { color: c.text }]} numberOfLines={1}>
-                      {f.path}
-                    </Text>
-                    <Text style={[styles.meta, { color: c.mutedText }]}>{formatBytes(f.size)}</Text>
-                  </View>
-                ))}
-                {folder.files.length > PREVIEW_COUNT ? (
-                  <Text style={[styles.meta, { color: c.mutedText }]}>
-                    and {folder.files.length - PREVIEW_COUNT} more
-                  </Text>
-                ) : null}
-              </View>
-
-              {engineFiles ? (
-                <View style={[styles.engineNote, { borderColor: c.primary }]}>
-                  <Text style={[styles.engineNoteTitle, { color: c.text }]}>Starstell engine data found</Text>
-                  <Text style={[styles.meta, { color: c.mutedText }]}>
-                    This folder has {Object.keys(engineFiles).sort().join(', ')}. The audit is computed on this device with no AI
-                    model, and the results load into Dashboard, Bottlenecks and Solutions, replacing the current report.
-                  </Text>
-                </View>
-              ) : null}
-
-              <GlassButton label="Choose a different folder" variant="ghost" onPress={choose} loading={picking} disabled={running} />
+              <Badge label="Running" tone="teal" />
             </View>
-          ) : (
-            <Pressable
-              onPress={choose}
-              disabled={picking || running}
-              accessibilityRole="button"
-              accessibilityLabel="Choose a folder to audit"
-              style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-                styles.drop,
-                { borderColor: pressed || hovered ? c.primary : c.inputBorder, backgroundColor: c.inputBg },
-              ]}
-            >
-              <Icon name="folder" color={c.primary} size={40} />
-              <Text style={[styles.dropTitle, { color: c.text }]}>{picking ? 'Opening…' : 'Choose a folder'}</Text>
-              <Text style={[styles.meta, { color: c.mutedText }]}>Tap to browse for the folder to audit</Text>
-            </Pressable>
-          )}
-        </GlassCard>
+            {liveRows ? (
+              <View style={styles.bar}>
+                <ProgressBar value={liveRows.value} label={`${liveRows.done} of ${liveRows.total} steps done`} />
+                <Text style={[styles.meta, { color: c.mutedText }]}>
+                  {liveRows.done} of {liveRows.total} steps done
+                </Text>
+              </View>
+            ) : null}
+            <View style={styles.progressRow} accessibilityLiveRegion="polite">
+              <ActivityIndicator color={c.primary} size="small" />
+              <Text style={[styles.progressText, { color: c.text }]}>{progress?.message}</Text>
+            </View>
+            {liveRows ? (
+              <View style={styles.stepList}>
+                {liveRows.rows.map((r) => (
+                  <StepRow key={r.key} tag={r.tag} title={r.title} status={r.status} />
+                ))}
+              </View>
+            ) : null}
+          </GlassCard>
+        ) : null}
 
         {finished ? (
           <GlassCard style={styles.card}>
-            <Text style={[styles.cardTitle, { color: c.text }]}>
-              {finished.error ? 'Audit stopped' : 'Audit finished'}
-            </Text>
+            <View style={styles.resultHead}>
+              <View style={styles.flex}>
+                <Text style={[styles.cardTitle, { color: c.text }]}>{finished.error ? 'Audit stopped' : 'Audit finished'}</Text>
+                <Text style={[styles.meta, { color: c.mutedText }]} numberOfLines={1}>
+                  {finished.name}
+                  {finished.engine ? ' · Starstell engine' : ''}
+                </Text>
+              </View>
+              <Badge label={finished.error ? 'Stopped' : 'Finished'} tone={finished.error ? 'red' : 'green'} />
+            </View>
             {finished.error ? <Text style={[styles.resultText, { color: c.danger }]}>{finished.error}</Text> : null}
 
-            {finished.steps.length ? (
+            {finishedCounted.length ? (
+              <View style={styles.bar}>
+                <ProgressBar
+                  value={finishedDone / finishedCounted.length}
+                  color={finished.error ? c.danger : c.good}
+                  label={`${finishedDone} of ${finishedCounted.length} steps done`}
+                />
+                <Text style={[styles.meta, { color: c.mutedText }]}>
+                  {finishedDone} of {finishedCounted.length} steps done
+                </Text>
+              </View>
+            ) : null}
+
+            {finishedRows.length ? (
               <View style={styles.stepList}>
-                {finished.steps.map((s) => (
-                  <View key={s.step} style={styles.stepRow}>
-                    <Text style={[styles.stepName, { color: c.text }]} numberOfLines={2}>
-                      Phase {s.phase} · Step {s.step}: {s.title}
-                    </Text>
-                    <Text
-                      style={[
-                        styles.stepState,
-                        { color: s.status === 'done' ? c.success : s.status === 'failed' ? c.danger : c.mutedText },
-                      ]}
-                    >
-                      {STATUS_LABEL[s.status]}
-                      {s.prompts ? ` · ${s.prompts} prompt${s.prompts === 1 ? '' : 's'}` : ''}
-                    </Text>
-                  </View>
+                {finishedRows.map((r) => (
+                  <StepRow key={r.key} tag={r.tag} title={r.title} detail={r.detail} status={r.status} />
                 ))}
               </View>
             ) : null}
 
-            {finished.loadedReport ? (
-              <Text style={[styles.resultText, { color: c.text }]}>{finished.loadedReport}</Text>
-            ) : null}
-            {finished.reportNote ? (
-              <Text style={[styles.resultText, { color: c.mutedText }]}>Not loaded into the Report tab: {finished.reportNote}</Text>
-            ) : null}
-            {finished.phases.length && !finished.engine ? (
-              <Text style={[styles.resultText, { color: c.mutedText }]}>
-                Saved after {[...new Set(finished.phases.map((p) => p.phase))].map((n) => `Phase ${n}`).join(', ')}
-                {finished.phases.every((p) => p.savedToDrive) ? ' to Google Drive.' : '.'}
-              </Text>
-            ) : null}
-            {finished.driveProblem ? (
-              <Text style={[styles.resultText, { color: c.mutedText }]}>Not saved to Drive: {finished.driveProblem}</Text>
-            ) : null}
+            <View style={styles.notes}>
+              {finished.loadedReport ? (
+                <Text style={[styles.resultText, { color: c.text }]}>{finished.loadedReport}</Text>
+              ) : null}
+              {finished.reportNote ? (
+                <Text style={[styles.resultText, { color: c.mutedText }]}>Not loaded into the Report tab: {finished.reportNote}</Text>
+              ) : null}
+              {finished.phases.length && !finished.engine ? (
+                <Text style={[styles.resultText, { color: c.mutedText }]}>
+                  Saved after {[...new Set(finished.phases.map((p) => p.phase))].map((n) => `Phase ${n}`).join(', ')}
+                  {finished.phases.every((p) => p.savedToDrive) ? ' to Google Drive.' : '.'}
+                </Text>
+              ) : null}
+              {finished.driveProblem ? (
+                <Text style={[styles.resultText, { color: c.mutedText }]}>Not saved to Drive: {finished.driveProblem}</Text>
+              ) : null}
+            </View>
 
             <View style={styles.resultActions}>
               {finished.report && canDownload ? (
@@ -496,79 +615,93 @@ export function NewAuditScreen({ onNavigate }: { onNavigate?: (tab: TabName) => 
                   <GlassButton
                     label="Download report (PDF)"
                     onPress={() => downloadMarkdown(finished.report!.markdown, finished.report!.title, 'pdf')}
-                    style={styles.flex}
+                    style={styles.action}
                   />
                   <GlassButton
                     label="Markdown"
                     variant="ghost"
                     onPress={() => downloadMarkdown(finished.report!.markdown, finished.report!.title, 'md')}
-                    style={styles.flex}
+                    style={styles.action}
                   />
                 </>
               ) : null}
               {finished.loadedReport && onNavigate ? (
                 <>
-                  <GlassButton label="Open Report" variant="ghost" onPress={() => onNavigate('report')} style={styles.flex} />
-                  <GlassButton label="Open Dashboard" variant="ghost" onPress={() => onNavigate('home')} style={styles.flex} />
+                  <GlassButton label="Open Report" variant="ghost" onPress={() => onNavigate('report')} style={styles.action} />
+                  <GlassButton label="Open Dashboard" variant="ghost" onPress={() => onNavigate('home')} style={styles.action} />
                 </>
               ) : null}
               {finished.driveFolder ? (
                 <GlassButton
                   label="Open in Drive"
                   onPress={() => Linking.openURL(finished.driveFolder!.url).catch(() => {})}
-                  style={styles.flex}
+                  style={styles.action}
                 />
               ) : null}
               {driveTarget && finished.phases.some((p) => !p.savedToDrive) ? (
-                <GlassButton label="Save to Drive" onPress={saveRemaining} disabled={running} style={styles.flex} />
+                <GlassButton label="Save to Drive" onPress={saveRemaining} disabled={running} style={styles.action} />
               ) : null}
               {canDownload && finished.phases.length ? (
                 <GlassButton
                   label="Download all results"
                   variant="ghost"
                   onPress={() => downloadFiles(finished.phases.flatMap((p) => p.files), finished.name)}
-                  style={styles.flex}
+                  style={styles.action}
                 />
               ) : null}
             </View>
           </GlassCard>
         ) : null}
-
-        {status ? (
-          <Text
-            style={[styles.status, { color: status.kind === 'success' ? c.success : c.danger }]}
-            accessibilityLiveRegion="polite"
-          >
-            {status.message}
-          </Text>
-        ) : null}
-
-        {running ? (
-          <View style={styles.progressRow} accessibilityLiveRegion="polite">
-            <ActivityIndicator color={c.primary} />
-            <Text style={[styles.progressText, { color: c.text }]}>{progress?.message}</Text>
-          </View>
-        ) : null}
-
-        {running ? (
-          <GlassButton label="Cancel" variant="ghost" onPress={cancel} />
-        ) : (
-          <>
-            <GlassButton label="Start audit" onPress={start} disabled={!folder} />
-            <Text style={[styles.destination, { color: c.mutedText }]}>
-              {engineFiles
-                ? 'Runs the Starstell engine on this device. No AI key is needed.'
-                : driveTarget
-                ? 'Runs every step that has a prompt, one at a time, and saves to a new folder in your Google Drive data folder after each phase.'
-                : canDownload
-                  ? 'Results can be downloaded when the audit finishes. Set a Google Drive data folder in Settings to save them there.'
-                  : 'Saving results works in the web version for now.'}
-            </Text>
-          </>
-        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );
+}
+
+type Row = { key: string; tag: string; title: string; detail?: string; status: StepRowStatus };
+
+function rowFromStatus(s: StepStatus): Row {
+  const prompts = s.prompts ? `${s.prompts} prompt${s.prompts === 1 ? '' : 's'}` : '';
+  return {
+    key: String(s.step),
+    tag: `Phase ${s.phase} · Step ${s.step}`,
+    title: s.title,
+    detail: [prompts, s.reason].filter(Boolean).join(' · ') || undefined,
+    status: s.status,
+  };
+}
+
+/**
+ * Step rows while the AI pipeline runs, read from its progress message
+ * ("Phase 2 · Step 4 · …" or "Saving Phase 2…"). Steps run in order and the run
+ * stops at the first failure, so steps before the current one are done; steps
+ * without a prompt are always skipped. Before the pipeline starts (signing in,
+ * reading files) every step is waiting. Returns null for other messages (such as
+ * writing the report), when the step states aren't known from the message.
+ */
+function liveStepRows(message: string): { rows: Row[]; done: number; total: number; value: number } | null {
+  let current = -1;
+  let finishedThrough = 0;
+  const step = /^Phase (\d+) · Step (\d+)\b/.exec(message);
+  const saving = /^Saving Phase (\d+)/.exec(message);
+  if (step) {
+    current = STEPS.findIndex((d) => d.step === Number(step[2]));
+    finishedThrough = current;
+  } else if (saving) {
+    const phase = Number(saving[1]);
+    finishedThrough = STEPS.reduce((last, d, i) => (d.phase <= phase ? i + 1 : last), 0);
+  } else if (!/^(Signing in|Reading files)/.test(message)) {
+    return null;
+  }
+  if (step && current < 0) return null;
+  const rows: Row[] = STEPS.map((d, i) => ({
+    key: String(d.step),
+    tag: `Phase ${d.phase} · Step ${d.step}`,
+    title: d.title,
+    status: !stepPrompt(d) ? 'skipped' : i === current ? 'running' : i < finishedThrough ? 'done' : 'waiting',
+  }));
+  const total = rows.filter((r) => r.status !== 'skipped').length;
+  const done = rows.filter((r) => r.status === 'done').length;
+  return { rows, done, total, value: total ? done / total : 0 };
 }
 
 const styles = StyleSheet.create({
@@ -576,26 +709,13 @@ const styles = StyleSheet.create({
   scroll: {
     paddingHorizontal: 16,
     paddingTop: 24,
-    paddingBottom: 32,
+    paddingBottom: 40,
     width: '100%',
-    maxWidth: 560,
+    maxWidth: PAGE_MAX_WIDTH,
     alignSelf: 'center',
   },
-  title: { fontFamily: fonts.display, fontSize: 32, letterSpacing: 1 },
-  subtitle: { fontFamily: fonts.body, fontSize: 14, marginTop: 4, marginBottom: 20 },
   card: { marginBottom: 18 },
-  cardTitle: { fontFamily: fonts.body, fontSize: 19, fontWeight: '700', marginBottom: 12 },
-  cardSubtitle: { fontFamily: fonts.body, fontSize: 13, marginTop: -8, marginBottom: 16 },
-  drop: {
-    alignItems: 'center',
-    gap: 6,
-    paddingVertical: 32,
-    paddingHorizontal: 16,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderRadius: 14,
-  },
-  dropTitle: { fontFamily: fonts.body, fontSize: 16, fontWeight: '700', marginTop: 4 },
+  cardTitle: { fontFamily: fonts.body, fontSize: 17, fontWeight: '700' },
   folderRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -610,16 +730,17 @@ const styles = StyleSheet.create({
   fileRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   filePath: { flex: 1, fontFamily: fonts.body, fontSize: 13 },
   meta: { fontFamily: fonts.body, fontSize: 12.5 },
-  status: { fontFamily: fonts.body, fontSize: 14, textAlign: 'center', marginBottom: 12 },
-  progressRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10, marginBottom: 12 },
+  hint: { fontFamily: fonts.body, fontSize: 12.5, textAlign: 'center', marginTop: 8 },
+  status: { fontFamily: fonts.body, fontSize: 14, marginBottom: 12 },
+  resultHead: { flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 14 },
+  bar: { gap: 6, marginBottom: 14 },
+  progressRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14 },
   progressText: { fontFamily: fonts.body, fontSize: 14, flexShrink: 1 },
-  destination: { fontFamily: fonts.body, fontSize: 12.5, textAlign: 'center', marginTop: 10 },
+  stepList: { gap: 8, marginBottom: 14 },
+  notes: { marginTop: 2 },
   resultText: { fontFamily: fonts.body, fontSize: 14, marginBottom: 8 },
   resultActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 6 },
-  stepList: { gap: 6, marginBottom: 12 },
-  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  stepName: { flex: 1, fontFamily: fonts.body, fontSize: 13 },
-  stepState: { fontFamily: fonts.body, fontSize: 12.5, fontWeight: '600' },
+  action: { flexGrow: 1, flexBasis: 180 },
   engineNote: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 4, marginBottom: 14 },
   engineNoteTitle: { fontFamily: fonts.body, fontSize: 14, fontWeight: '700' },
 });

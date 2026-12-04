@@ -3,7 +3,6 @@ import { Modal, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts, frosted, themeList } from '../theme/themes';
-import { Reflection } from './Glass';
 import { Icon } from './Icon';
 
 /**
@@ -52,7 +51,6 @@ export function ThemePicker({
         accessibilityLabel="Change theme"
         style={({ pressed }) => [styles.pill, frosted, pillStyle, { opacity: pressed ? 0.75 : 1 }]}
       >
-        <Reflection strength={theme.glassReflection} />
         <Swatch color={c.primary} border={c.glassBorder} />
         {compact ? null : <Text style={[styles.pillText, { color: c.text }]}>Theme</Text>}
         <Text style={[styles.caret, { color: c.mutedText }]}>▾</Text>

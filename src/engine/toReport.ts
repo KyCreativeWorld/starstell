@@ -7,7 +7,7 @@
  * People appear only as team totals: the engine never reports individuals.
  */
 import type { Bottleneck, LabeledValue, Report, SolutionOption, Team } from '../report/types';
-import type { Action, Alternative, EconomicDecision, EngineResult, Route } from './types';
+import type { Action, Alternative, EconomicDecision, EngineResult, EvidenceMap, Route } from './types';
 
 const money = (n: number | null | undefined) =>
   typeof n === 'number' && Number.isFinite(n) ? `${n < 0 ? '-' : ''}$${Math.round(Math.abs(n)).toLocaleString('en-US')}` : undefined;
@@ -46,8 +46,10 @@ const KIND_LABEL: Record<Alternative['kind'], string> = {
   automation: 'Automation',
 };
 
-function option(alt: Alternative, index: number, action: Action): SolutionOption {
+function option(alt: Alternative, index: number, action: Action, evidence: EvidenceMap): SolutionOption {
   const roi = alt.roi;
+  // The option's ROI simulation record, when there is one.
+  const roiEvidence = alt.finance_evidence;
   const recommended = action.recommended_p50_usd !== null && alt.kind === action.recommended_kind && alt.option === action.recommended_option;
   const rows: LabeledValue[] = [{ label: 'Status', value: alt.status }];
   if (roi) {
@@ -55,6 +57,7 @@ function option(alt: Alternative, index: number, action: Action): SolutionOption
       { label: '3-year NPV (P10 / P50 / P90)', value: `${money(roi.p10_usd)} / ${money(roi.p50_usd)} / ${money(roi.p90_usd)}` },
       { label: 'Chance of positive NPV', value: `${roi.prob_positive_pct}%` },
     );
+    if (roiEvidence && evidence[roiEvidence]) rows.push({ label: 'Evidence', value: roiEvidence });
   }
   const governance = [alt.status, roi ? `${roi.prob_positive_pct}% chance of positive 3-year NPV (P50 ${money(roi.p50_usd)})` : undefined]
     .filter(Boolean)
@@ -132,6 +135,8 @@ export function engineResultToReport(result: EngineResult, fileName: string): Re
       { label: 'Inputs ready', value: m.input_ready_pct !== null ? `${m.input_ready_pct}% of cases` : '—' },
       { label: 'Yearly volume', value: `${m.annual_baseline_hours.toLocaleString('en-US')} h of work` },
     ];
+    const evidenceIds = [...new Set([w.evidence, a.evidence].filter((x): x is string => !!x && !!result.evidence[x]))];
+    if (evidenceIds.length) impact.push({ label: 'Evidence', value: evidenceIds.join(', ') });
     if (w.cohort_comparison?.statistically_significant) {
       const c = w.cohort_comparison;
       impact.push({
@@ -153,7 +158,7 @@ export function engineResultToReport(result: EngineResult, fileName: string): Re
       whatHappensToday: describeToday(result, a) || undefined,
       impact,
       rootCauses: [...w.findings, ...a.veto_reasons],
-      options: a.alternatives.map((alt, idx) => option(alt, idx, a)),
+      options: a.alternatives.map((alt, idx) => option(alt, idx, a, result.evidence)),
       recommendation: [
         a.next_step,
         roadmap.days_1_30 !== a.next_step ? `Days 1–30: ${roadmap.days_1_30}` : undefined,

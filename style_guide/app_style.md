@@ -2,9 +2,32 @@
 
 ## Button and Window Style
 
-Buttons and windows should have a glassy, slightly transparent look to make it feel more modern and space-esque.
+Windows (cards) should have a glassy, slightly transparent look to make it feel more modern and space-esque.
 
-Buttons should be rounded slightly to give the app a soft and approachable feel.
+Buttons are flat in every theme, with no glossy reflection, and rounded slightly (10px corners) to give the app a soft and approachable feel:
+
+- **Solid (primary):** filled with the theme's button color and its button text color. Use one per area for the main action.
+- **Outlined (ghost):** transparent with a thin border and text in the primary color; fills lightly on hover. Use for secondary actions.
+- **Small:** a compact size (8px corners, 12.5px text) for actions in a page's title row and the top bar.
+- Disabled buttons fade to 45% opacity.
+
+## Page Layout
+
+- Each page starts with a title row: the title (display font) and a one-line subtitle on the left, action buttons on the right. On narrow screens the actions wrap underneath.
+- Data pages are wide (up to 1220px) and centered; form pages (New audit, Settings) are up to 820px so fields stay readable.
+- When no report is loaded, data pages show a welcome panel that says what the page will show, with "Upload a report" and "Start an audit" buttons, instead of empty cards.
+- Missing values read "Not available".
+- Confirmations ("Settings saved", "Report exported") appear as a short toast at the bottom of the screen. Errors stay inline, next to what caused them.
+
+## Shared Pieces
+
+Found in `src/components/ui/` and `src/evidence/`.
+
+- **Number tiles (KpiTile):** small UPPERCASE label, big display-font number, colored one-line hint (primary, green for good news, red for bad).
+- **Status badges (Badge):** colored pills. Green = recommended or healthy, red = vetoed or overloaded, amber = deferred or partial, teal = information, grey outline = neutral. `toneFor(text)` picks a color from a status word.
+- **Progress bars (ProgressBar):** thin, rounded, filled in the primary color.
+- **Range bars (RangeBar):** a translucent low–high span, a dot at the base case and a thin line at zero. Bars that share `min`/`max` line up for comparison.
+- **Evidence chips (EvidenceChip, EvidenceText):** evidence IDs (engine `E-…` records and AI-audit handles like `F3:R12`) show as small monospace chips. Tapping one opens a centered pop-up with the record's source, file and content.
 
 ## Background Style
 

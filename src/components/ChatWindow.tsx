@@ -10,9 +10,9 @@ import {
   View,
 } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
+import { EvidenceText } from '../evidence/EvidenceChip';
 import { fonts, frosted } from '../theme/themes';
 import { ChatClient, ChatError } from '../chatClient';
-import { Reflection } from './Glass';
 
 interface DisplayMessage {
   id: number;
@@ -24,6 +24,14 @@ interface DisplayMessage {
  * Chat panel connected to the saved AI API key. By default a small collapsible
  * panel; with `fill` it takes the available height and stays open.
  */
+/** One-tap starter questions, shown before the first message. */
+const QUICK_QUESTIONS = [
+  'Which bottleneck costs the most?',
+  'Which fix pays for itself fastest?',
+  'Where should we start with AI?',
+  'Which teams need reskilling?',
+];
+
 export function ChatWindow({
   apiKey,
   model,
@@ -66,10 +74,10 @@ export function ChatWindow({
   const add = (role: DisplayMessage['role'], text: string) =>
     setMessages((prev) => [...prev, { id: nextId.current++, role, text }]);
 
-  const send = async () => {
-    const text = draft.trim();
+  const send = async (preset?: string) => {
+    const text = (preset ?? draft).trim();
     if (!text || !client || sending) return;
-    setDraft('');
+    if (preset === undefined) setDraft('');
     add('user', text);
     setSending(true);
     try {
@@ -148,6 +156,24 @@ export function ChatWindow({
                 Ask about AI adoption, role changes, or reskilling.
               </Text>
             ) : null}
+            {messages.length === 0 && client ? (
+              <View style={styles.chips}>
+                {QUICK_QUESTIONS.map((q) => (
+                  <Pressable
+                    key={q}
+                    onPress={() => send(q)}
+                    disabled={sending}
+                    accessibilityRole="button"
+                    style={({ hovered, pressed }: { pressed: boolean; hovered?: boolean }) => [
+                      styles.chip,
+                      { borderColor: c.inputBorder, backgroundColor: hovered || pressed ? c.inputBg : 'transparent' },
+                    ]}
+                  >
+                    <Text style={[styles.chipText, { color: c.primary }]}>{q}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
             {messages.map((m) => {
               const mine = m.role === 'user';
               return (
@@ -162,15 +188,20 @@ export function ChatWindow({
                     },
                   ]}
                 >
-                  <Text
-                    selectable
-                    style={[
-                      styles.bubbleText,
-                      { color: m.role === 'error' ? c.danger : mine ? c.buttonText : c.text },
-                    ]}
-                  >
-                    {m.text}
-                  </Text>
+                  {m.role === 'assistant' ? (
+                    // Evidence IDs in replies open the evidence pop-up.
+                    <EvidenceText text={m.text} style={[styles.bubbleText, { color: c.text }]} />
+                  ) : (
+                    <Text
+                      selectable
+                      style={[
+                        styles.bubbleText,
+                        { color: m.role === 'error' ? c.danger : mine ? c.buttonText : c.text },
+                      ]}
+                    >
+                      {m.text}
+                    </Text>
+                  )}
                 </View>
               );
             })}
@@ -191,7 +222,7 @@ export function ChatWindow({
             <TextInput
               value={draft}
               onChangeText={setDraft}
-              onSubmitEditing={send}
+              onSubmitEditing={() => send()}
               submitBehavior="submit"
               editable={!!client}
               placeholder={client ? 'Type a message…' : 'Chat unavailable'}
@@ -203,7 +234,7 @@ export function ChatWindow({
               ]}
             />
             <Pressable
-              onPress={send}
+              onPress={() => send()}
               disabled={!canSend}
               accessibilityRole="button"
               accessibilityLabel="Send message"
@@ -216,7 +247,6 @@ export function ChatWindow({
                 },
               ]}
             >
-              <Reflection />
               <Text style={[styles.sendText, { color: c.buttonText }]}>Send</Text>
             </Pressable>
           </View>
@@ -227,6 +257,9 @@ export function ChatWindow({
 }
 
 const styles = StyleSheet.create({
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center', marginTop: 4 },
+  chip: { borderWidth: 1, borderRadius: 99, paddingVertical: 6, paddingHorizontal: 12 },
+  chipText: { fontFamily: fonts.body, fontSize: 12.5, fontWeight: '600' },
   panel: {
     width: '100%',
     maxWidth: 520, // matches the cards above
