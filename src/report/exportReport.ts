@@ -13,7 +13,7 @@ export type ReportFormat = 'pdf' | 'md';
 
 export { canDownload as canExportReport };
 
-/** A short name for files, e.g. "Acme Co report". */
+/** A short name for files, e.g. "Sample Co report". */
 export const reportBaseName = (report: Report) =>
   `${report.client ?? report.title ?? report.fileName.replace(/\.(pdf|md|markdown)$/i, '')} report`;
 
@@ -26,8 +26,9 @@ export function markdownFiles(md: string, title: string, name = 'report'): Drive
 }
 
 /** Downloads a Markdown document as a PDF (default) or as Markdown. */
-export function downloadMarkdown(md: string, title: string, format: ReportFormat = 'pdf', name = 'report') {
-  const [pdf, markdown] = markdownFiles(md, title, name);
+export function downloadMarkdown(md: string, title: string, format: ReportFormat = 'pdf', name?: string) {
+  // "Acme demo report" downloads as Acme_demo_report.pdf, not Acme_demo_report_report.pdf.
+  const [pdf, markdown] = markdownFiles(md, title, name ?? (/\breport\s*$/i.test(title) ? '' : 'report'));
   downloadFiles([format === 'pdf' ? pdf : markdown], title);
 }
 

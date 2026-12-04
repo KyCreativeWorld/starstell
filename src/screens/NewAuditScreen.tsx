@@ -17,8 +17,7 @@ import { buildRunInfo } from '../audit/runInfo';
 import { AuditRunError, createModelClient, estimateTokens } from '../audit/pipeline/modelClient';
 import { runAuditPipeline, type StepStatus } from '../audit/pipeline/runPipeline';
 import { STEPS, stepPrompt } from '../audit/pipeline/steps';
-import type { AuditPage } from '../audit/auditPages';
-import { AuditPills, StepCard, StepGrid, StepRow, type StepRowStatus } from '../audit/ui/AuditUi';
+import { StepCard, StepGrid, StepRow, type StepRowStatus } from '../audit/ui/AuditUi';
 import { AuditDropZone } from '../audit/ui/AuditDropZone';
 import type { ReadDrop } from '../audit/ui/dropFiles';
 import { canDownload, downloadFiles } from '../audit/download';
@@ -79,13 +78,10 @@ function formatBytes(n: number): string {
 export function NewAuditScreen({
   onNavigate,
   headerActions,
-  onAuditPage,
 }: {
   onNavigate?: (tab: TabName) => void;
   /** Shown on the right of the title row (the Full audit / Demo toggle). */
   headerActions?: React.ReactNode;
-  /** Opens another Audit page from the pills at the top (pills are hidden without it). */
-  onAuditPage?: (page: AuditPage) => void;
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
@@ -514,7 +510,6 @@ export function NewAuditScreen({
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        {onAuditPage ? <AuditPills active="new" onChange={onAuditPage} /> : null}
         <PageHeader
           title="New audit"
           subtitle="Choose the folder of files you want audited. Files are read on this device."

@@ -35,10 +35,10 @@ export function AuditScreen({
     <>
       {/* Both stay mounted so a chosen folder or finished report survives switching modes and pages. */}
       <View style={[styles.flex, !(isNew && mode === 'full') && styles.hidden]}>
-        <NewAuditScreen onNavigate={onNavigate} headerActions={toggle} onAuditPage={onAuditPage} />
+        <NewAuditScreen onNavigate={onNavigate} headerActions={toggle} />
       </View>
       <View style={[styles.flex, !(isNew && mode === 'demo') && styles.hidden]}>
-        <DemoAuditScreen onNavigate={onNavigate} headerActions={toggle} onAuditPage={onAuditPage} />
+        <DemoAuditScreen onNavigate={onNavigate} headerActions={toggle} />
       </View>
       {page === 'history' ? <AuditHistoryPage onStartAudit={startAudit} onOpenReport={openReport} /> : null}
       {page === 'evidence' ? <AuditEvidencePage onStartAudit={startAudit} onOpenReport={openReport} /> : null}

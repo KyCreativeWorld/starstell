@@ -19,6 +19,8 @@ export function isPlaceholder(s: string | undefined): boolean {
   if (!s) return true;
   const t = s.trim();
   if (!t || /^(n\/?a|tbd|—|–|-)$/i.test(t)) return true;
+  // "Not available: partial sample (0.62 h observed)": the number inside isn't the value.
+  if (/^(\*\*)?(not available|not applicable|not measured|unknown|n\/a)\b/i.test(t)) return true;
   if (!t.includes('[')) return false;
   const rest = t.replace(/\[[^\]]*\]?/g, '').trim();
   return !/\d/.test(rest) && rest.replace(/[^a-z]/gi, '').length <= 10;
@@ -229,7 +231,9 @@ function parseSection(s: Section): SectionData {
   };
 }
 
-const impactValue = (impact: LabeledValue[], re: RegExp) => impact.find((i) => re.test(i.label))?.value;
+/** An Impact row's value by label. Illustrative, extrapolated or observed-sample figures aren't measured values, so they're skipped. */
+const impactValue = (impact: LabeledValue[], re: RegExp) =>
+  impact.find((i) => re.test(i.label) && !/illustrat|extrapolat|observed|sample/i.test(i.label))?.value;
 
 // ---------------------------------------------------------------------------
 // Main

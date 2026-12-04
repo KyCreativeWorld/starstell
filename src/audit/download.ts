@@ -12,7 +12,8 @@ export function downloadFiles(files: DriveFile[], prefix: string): void {
     const url = URL.createObjectURL(new Blob([f.content as BlobPart], { type: f.mimeType }));
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${safe}_${f.name}`;
+    // A bare extension (".pdf") means the prefix is already the whole name.
+    a.download = f.name.startsWith('.') ? `${safe}${f.name}` : `${safe}_${f.name}`;
     document.body.appendChild(a);
     a.click();
     a.remove();

@@ -1,40 +1,10 @@
 /** Layout pieces shared by the New audit page's Full audit and Demo modes. */
 import React, { useState } from 'react';
-import { type LayoutChangeEvent, Pressable, StyleSheet, Text, View } from 'react-native';
+import { type LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/themes';
 import { GlassCard } from '../../components/Glass';
 import { Badge, type BadgeTone } from '../../components/ui/Badge';
-import { AUDIT_PAGES, type AuditPage } from '../auditPages';
-
-/** Row of pills for the Audit section's pages (New audit / History / Evidence / Evaluation). */
-export function AuditPills({ active, onChange }: { active: AuditPage; onChange: (page: AuditPage) => void }) {
-  const { theme } = useTheme();
-  const c = theme.colors;
-  return (
-    <View style={styles.pills} accessibilityRole="tablist" accessibilityLabel="Audit pages">
-      {AUDIT_PAGES.map((p) => {
-        const on = p.key === active;
-        return (
-          <Pressable
-            key={p.key}
-            onPress={() => onChange(p.key)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: on }}
-            style={({ hovered, pressed }: { pressed: boolean; hovered?: boolean }) => [
-              styles.pill,
-              on
-                ? { backgroundColor: c.buttonBg, borderColor: 'transparent' }
-                : { backgroundColor: c.glass, borderColor: hovered || pressed ? c.primary : c.inputBorder },
-            ]}
-          >
-            <Text style={[styles.pillText, { color: on ? c.buttonText : c.text }]}>{p.short}</Text>
-          </Pressable>
-        );
-      })}
-    </View>
-  );
-}
 
 /** A card with a numbered circle and a title: one step of setting up an audit. */
 export function StepCard({
@@ -150,9 +120,6 @@ export function StepRow({
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 16 },
-  pill: { borderWidth: 1, borderRadius: 99, paddingVertical: 6, paddingHorizontal: 14 },
-  pillText: { fontFamily: fonts.body, fontSize: 12.5, fontWeight: '600' },
   card: { marginBottom: 18 },
   cardHead: { flexDirection: 'row', alignItems: 'flex-start', gap: 12, marginBottom: 14 },
   num: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },

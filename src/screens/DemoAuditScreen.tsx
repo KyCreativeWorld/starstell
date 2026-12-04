@@ -22,8 +22,7 @@ import { ReportParseError } from '../report/parseReport';
 import { useReport } from '../report/ReportContext';
 import type { TabName } from '../components/Sidebar';
 import { useAiConfig } from '../settings/AiConfigContext';
-import type { AuditPage } from '../audit/auditPages';
-import { AuditPills, StepCard, StepGrid, StepRow } from '../audit/ui/AuditUi';
+import { StepCard, StepGrid, StepRow } from '../audit/ui/AuditUi';
 import { AuditDropZone } from '../audit/ui/AuditDropZone';
 import type { ReadDrop } from '../audit/ui/dropFiles';
 import { Badge } from '../components/ui/Badge';
@@ -38,13 +37,10 @@ const kTokens = (t: number) => `${Math.round(t / 1000).toLocaleString('en-US')}K
 export function DemoAuditScreen({
   onNavigate,
   headerActions,
-  onAuditPage,
 }: {
   onNavigate?: (tab: TabName) => void;
   /** Shown on the right of the title row (the Full audit / Demo toggle). */
   headerActions?: React.ReactNode;
-  /** Opens another Audit page from the pills at the top (pills are hidden without it). */
-  onAuditPage?: (page: AuditPage) => void;
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
@@ -226,7 +222,7 @@ export function DemoAuditScreen({
           setName(v);
           setError(null);
         }}
-        placeholder="e.g. Acme procurement demo"
+        placeholder="e.g. Company demo"
         autoCapitalize="sentences"
       />
     </StepCard>
@@ -321,7 +317,6 @@ export function DemoAuditScreen({
   return (
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
-        {onAuditPage ? <AuditPills active="new" onChange={onAuditPage} /> : null}
         <PageHeader
           title="New audit"
           subtitle="Demo mode: a quick, single-pass audit for live demos. Upload almost any workplace data, even a day or two for one person, and it finds bottlenecks and improvement opportunities with illustrative costs in a few minutes."
