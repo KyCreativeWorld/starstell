@@ -19,8 +19,7 @@ const shortDate = (iso: string) =>
 export function ReportSwitcher({ menuTop, menuRight }: { menuTop: number; menuRight: number }) {
   const { theme } = useTheme();
   const c = theme.colors;
-  const toast = useToast();
-  const { report, history, switchReport } = useReport();
+  const { report, history } = useReport();
   const [open, setOpen] = useState(false);
   const currentId = report ? reportId(report) : null;
   const label = report ? history.find((e) => e.id === currentId)?.label ?? 'Loaded report' : 'No report loaded';
@@ -52,48 +51,64 @@ export function ReportSwitcher({ menuTop, menuRight }: { menuTop: number; menuRi
           ]}
         >
           <Text style={[styles.menuHead, { color: c.mutedText }]}>Recent reports</Text>
-          {history.length ? (
-            <ScrollView style={styles.menuList}>
-              {history.map((e) => {
-                const current = e.id === currentId;
-                return (
-                  <Pressable
-                    key={e.id}
-                    onPress={async () => {
-                      setOpen(false);
-                      if (!current) {
-                        await switchReport(e.id);
-                        toast(`Loaded ${e.label}`);
-                      }
-                    }}
-                    accessibilityRole="menuitem"
-                    accessibilityState={{ selected: current }}
-                    style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
-                      styles.item,
-                      { backgroundColor: current || pressed || hovered ? c.inputBg : 'transparent' },
-                    ]}
-                  >
-                    <View style={styles.flex}>
-                      <Text numberOfLines={1} style={[styles.itemLabel, { color: c.text, fontWeight: current ? '700' : '600' }]}>
-                        {e.label}
-                      </Text>
-                      <Text numberOfLines={1} style={[styles.itemDetail, { color: c.mutedText }]}>
-                        {e.report.bottlenecks.length} bottlenecks · loaded {shortDate(e.loadedAt)}
-                      </Text>
-                    </View>
-                    {current ? <Text style={[styles.itemDetail, { color: c.primary }]}>Current</Text> : null}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          ) : (
-            <Text style={[styles.empty, { color: c.mutedText }]}>
-              No reports yet. Upload one on the Report tab or run an audit.
-            </Text>
-          )}
+          <RecentReportList onDone={() => setOpen(false)} />
         </View>
       </Modal>
     </>
+  );
+}
+
+/**
+ * Recently loaded reports, newest first; tapping one makes it the current
+ * report. Used by the top-bar switcher and the Report tab.
+ */
+export function RecentReportList({ onDone, maxHeight = 360 }: { onDone?: () => void; maxHeight?: number }) {
+  const { theme } = useTheme();
+  const c = theme.colors;
+  const toast = useToast();
+  const { report, history, switchReport } = useReport();
+  const currentId = report ? reportId(report) : null;
+  if (!history.length) {
+    return (
+      <Text style={[styles.empty, { color: c.mutedText }]}>
+        No reports yet. Upload one on the Report tab or run an audit.
+      </Text>
+    );
+  }
+  return (
+    <ScrollView style={{ maxHeight }}>
+      {history.map((e) => {
+        const current = e.id === currentId;
+        return (
+          <Pressable
+            key={e.id}
+            onPress={async () => {
+              onDone?.();
+              if (!current) {
+                await switchReport(e.id);
+                toast(`Loaded ${e.label}`);
+              }
+            }}
+            accessibilityRole="menuitem"
+            accessibilityState={{ selected: current }}
+            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+              styles.item,
+              { backgroundColor: current || pressed || hovered ? c.inputBg : 'transparent' },
+            ]}
+          >
+            <View style={styles.flex}>
+              <Text numberOfLines={1} style={[styles.itemLabel, { color: c.text, fontWeight: current ? '700' : '600' }]}>
+                {e.label}
+              </Text>
+              <Text numberOfLines={1} style={[styles.itemDetail, { color: c.mutedText }]}>
+                {e.report.bottlenecks.length} bottlenecks · loaded {shortDate(e.loadedAt)}
+              </Text>
+            </View>
+            {current ? <Text style={[styles.itemDetail, { color: c.primary }]}>Current</Text> : null}
+          </Pressable>
+        );
+      })}
+    </ScrollView>
   );
 }
 
@@ -157,7 +172,6 @@ const styles = StyleSheet.create({
     shadowRadius: 24,
   },
   menuHead: { fontFamily: fonts.body, fontSize: 11, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', padding: 8 },
-  menuList: { maxHeight: 360 },
   item: { flexDirection: 'row', alignItems: 'center', gap: 10, borderRadius: 6, paddingVertical: 8, paddingHorizontal: 10 },
   itemLabel: { fontFamily: fonts.body, fontSize: 14 },
   itemDetail: { fontFamily: fonts.body, fontSize: 12 },

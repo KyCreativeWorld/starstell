@@ -22,6 +22,8 @@ import { VisualPicker, type ReportVisual } from '../components/VisualPicker';
 import { useReport } from '../report/ReportContext';
 import { useToast } from '../components/Toast';
 import { PageHeader } from '../components/PageHeader';
+import { ReportPicker } from '../components/ReportPicker';
+import { RecentReportList } from '../components/HeaderControls';
 import { canExportReport, downloadReport } from '../report/exportReport';
 import { pickAndParseReport, ReportParseError } from '../report/reportStore';
 import { AuditRunError, createModelClient } from '../audit/pipeline/modelClient';
@@ -49,7 +51,7 @@ export interface ReportFocus {
 export function ReportScreen({ active, focus }: { active: boolean; focus?: ReportFocus | null }) {
   const { theme } = useTheme();
   const c = theme.colors;
-  const { report, loaded, setReport, clearReport } = useReport();
+  const { report, loaded, setReport, clearReport, history } = useReport();
   const toast = useToast();
   const [reading, setReading] = useState(false);
   const [readingMessage, setReadingMessage] = useState<string | null>(null);
@@ -143,6 +145,12 @@ export function ReportScreen({ active, focus }: { active: boolean; focus?: Repor
               {error}
             </Text>
           ) : null}
+          {history.length ? (
+            <View style={styles.recent}>
+              <Text style={[styles.recentHead, { color: c.mutedText }]}>Or open a recent report</Text>
+              <RecentReportList maxHeight={240} />
+            </View>
+          ) : null}
           <Text style={[styles.fine, { color: c.mutedText }]}>
             {"The file is read on this device. Starstell looks for the template's " +
               '"All bottlenecks measured" and "Time impact by department" tables and the "Bottleneck" sections. ' +
@@ -215,6 +223,7 @@ function ReportView({
   const [visual, setVisual] = useState<ReportVisual>('sky');
   const toast = useToast();
   const insets = useSafeAreaInsets();
+  const [picking, setPicking] = useState(false);
 
   const byId = useMemo(() => new Map(report.bottlenecks.map((b) => [b.id, b])), [report]);
   const isVisible = useCallback(
@@ -266,8 +275,23 @@ function ReportView({
         title="Report"
         subtitle={[title, report.reportDate].filter(Boolean).join(' · ')}
         actions={
-          canExportReport ? (
-            <>
+          <>
+            <GlassButton
+              label="Switch report ▾"
+              size="sm"
+              variant="ghost"
+              accessibilityLabel="Switch report or upload an older one"
+              onPress={() => setPicking(true)}
+            />
+            <GlassButton
+              label={reading ? 'Reading…' : 'Upload report'}
+              size="sm"
+              variant="ghost"
+              loading={busy}
+              onPress={onReplace}
+            />
+            {canExportReport ? (
+              <>
               <GlassButton
                 label="Download PDF"
                 size="sm"
@@ -285,10 +309,18 @@ function ReportView({
                   toast('Report exported as Markdown');
                 }}
               />
-            </>
-          ) : undefined
+              </>
+            ) : null}
+          </>
         }
       />
+      {/* On wide screens the sidebar shows the error. */}
+      {error && !wide ? (
+        <Text style={[styles.headerError, { color: c.danger }]} accessibilityLiveRegion="polite">
+          {error}
+        </Text>
+      ) : null}
+      <ReportPicker open={picking} onClose={() => setPicking(false)} onUpload={onReplace} />
     </View>
     <View style={styles.layout}>
       {wide ? (
@@ -398,6 +430,9 @@ const styles = StyleSheet.create({
   uploadTitle: { fontFamily: fonts.display, fontSize: 30, marginTop: 6, textAlign: 'center' },
   uploadBody: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, textAlign: 'center', marginTop: 10 },
   uploadButton: { marginTop: 22, minWidth: 200 },
+  recent: { alignSelf: 'stretch', marginTop: 22, gap: 4 },
+  recentHead: { fontFamily: fonts.body, fontSize: 11, fontWeight: '700', letterSpacing: 0.8, textTransform: 'uppercase', textAlign: 'center', marginBottom: 4 },
+  headerError: { fontFamily: fonts.body, fontSize: 13, lineHeight: 18, marginTop: 6, marginBottom: 6 },
   fine: { fontFamily: fonts.body, fontSize: 12, lineHeight: 17, textAlign: 'center', marginTop: 18 },
   error: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, textAlign: 'center', marginTop: 14 },
   layout: { flex: 1, flexDirection: 'row' },
