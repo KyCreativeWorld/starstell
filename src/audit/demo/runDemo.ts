@@ -163,6 +163,8 @@ export async function runDemoAudit({
   const reply = await client.call({
     system: `${DEMO_PROMPT}\n\n${OUTPUT_RULES}`,
     blocks,
+    // The demo's report is Markdown, not JSON.
+    format: 'text',
     signal,
     onChars: (n) =>
       onProgress?.(n ? `Writing the report… ${Math.round(n / 1000)}K characters` : `Auditing with ${client.provider.label}… thinking`),

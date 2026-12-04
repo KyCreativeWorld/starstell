@@ -36,7 +36,14 @@ export type CardId =
   | 'employeeTeam'
   | 'employeeGroup'
   | 'employeeOne'
-  | 'notes';
+  | 'notes'
+  | 'netValue'
+  | 'shelfware'
+  | 'citationRate'
+  | 'execSummary'
+  | 'lifecycle'
+  | 'valueRanges'
+  | 'costBars';
 
 export type CardCategory = 'numbers' | 'charts' | 'employees' | 'other';
 
@@ -74,6 +81,13 @@ export const CARDS: CardDef[] = [
   { id: 'hoursLost', title: 'Hours lost', description: 'Hours lost each week across teams', size: '1x1' },
   { id: 'employees', title: 'Employees', description: 'People slowed down by bottlenecks', size: '1x1' },
   { id: 'dataSource', title: 'Data folder', description: 'The CSV folder linked in Settings', size: '1x1' },
+  { id: 'netValue', title: '3-year net value', description: 'Base-case net value of the recommended solutions', size: '1x1' },
+  { id: 'shelfware', title: 'Unused licenses', description: 'Yearly cost of paid seats nobody used in 30 days', size: '1x1' },
+  { id: 'citationRate', title: 'Valid citations', description: "Share of the report's evidence IDs that match a record", size: '1x1' },
+  { id: 'execSummary', title: 'Executive summary', description: "The report's summary and its costliest bottlenecks", size: '4x2' },
+  { id: 'lifecycle', title: 'Lifecycle map', description: 'Each workflow by stage, from Reach to Enabling Ops', size: '4x2' },
+  { id: 'valueRanges', title: 'Value ranges', description: 'Low, base and high outcome for each solution', size: '2x2' },
+  { id: 'costBars', title: 'Cost and hours by bottleneck', description: 'Cost and hours lost for each bottleneck, as bars', size: '2x2' },
   { id: 'costByBottleneck', title: 'Annual cost by bottleneck', description: 'Bar chart of the costliest bottlenecks', size: '2x2' },
   { id: 'costByTeam', title: 'Cost by team', description: 'Pie chart of cost per team', size: '2x2' },
   { id: 'costVsSavings', title: 'Upfront cost vs. annual savings', description: 'Bar chart for the recommended plan', size: '2x2' },
@@ -112,15 +126,16 @@ export function sizeOfCard(key: LayoutKey, saved: Record<string, unknown> | unde
   return def.resizable && typeof s === 'string' && (CARD_SIZES as string[]).includes(s) ? (s as CardSize) : def.size;
 }
 
+/** The example dashboard's arrangement: number tiles, summary, lifecycle map, value ranges, cost bars, chat. */
 export const DEFAULT_LAYOUT: LayoutKey[] = [
   'recommendedFixes',
-  'upfront',
-  'savings',
-  'payback',
-  'costByBottleneck',
-  'costByTeam',
-  'costVsSavings',
-  'savingsCurve',
+  'netValue',
+  'shelfware',
+  'citationRate',
+  'execSummary',
+  'lifecycle',
+  'valueRanges',
+  'costBars',
   'chat',
 ];
 

@@ -27,10 +27,22 @@ export interface ModelReply {
   usage: { inputTokens: number | null; outputTokens: number | null };
 }
 
+export interface CallArgs {
+  system: string;
+  blocks: string[];
+  /**
+   * json (default): the reply should be one JSON object; providers with a JSON
+   * mode are asked to use it. text: free text, such as a Markdown report.
+   */
+  format?: 'json' | 'text';
+  signal?: AbortSignal;
+  onChars?: (chars: number) => void;
+}
+
 export interface ModelClient {
   provider: ProviderInfo;
   model: string;
-  call(args: { system: string; blocks: string[]; signal?: AbortSignal; onChars?: (chars: number) => void }): Promise<ModelReply>;
+  call(args: CallArgs): Promise<ModelReply>;
 }
 
 export function createModelClient(apiKey: string, model: string): ModelClient {
@@ -58,7 +70,7 @@ export function createModelClient(apiKey: string, model: string): ModelClient {
 async function callAnthropic(
   client: Anthropic,
   model: string,
-  { system, blocks, signal, onChars }: { system: string; blocks: string[]; signal?: AbortSignal; onChars?: (n: number) => void },
+  { system, blocks, signal, onChars }: CallArgs,
 ): Promise<ModelReply> {
   const stream = client.beta.messages.stream(
     {
@@ -108,8 +120,10 @@ async function callOpenAICompatible(
   provider: ProviderInfo,
   apiKey: string,
   model: string,
-  { system, blocks, signal, onChars }: { system: string; blocks: string[]; signal?: AbortSignal; onChars?: (n: number) => void },
+  { system, blocks, format = 'json', signal, onChars }: CallArgs,
 ): Promise<ModelReply> {
+  // OpenAI's JSON mode requires the word "JSON" somewhere in the messages.
+  const systemText = format === 'json' && !/json/i.test(system + blocks.join(' ')) ? `${system}\n\nReply with a JSON object.` : system;
   const send = (jsonMode: boolean) =>
     fetch(provider.endpoint!, {
       method: 'POST',
@@ -119,7 +133,7 @@ async function callOpenAICompatible(
         model,
         stream: true,
         messages: [
-          { role: 'system', content: system },
+          { role: 'system', content: systemText },
           { role: 'user', content: blocks.join('\n\n') },
         ],
         // Asks for valid JSON where the model supports it. No max-token setting:
@@ -128,7 +142,8 @@ async function callOpenAICompatible(
       }),
     });
 
-  let jsonMode = true;
+  // Free-text replies (a Markdown report) must not be forced into JSON.
+  let jsonMode = format === 'json';
   let res: Response | null = null;
   for (let attempt = 0; ; attempt++) {
     try {
@@ -145,8 +160,9 @@ async function callOpenAICompatible(
     }
     if (res.ok) break;
     const detail = await errorDetail(res);
-    // Some models don't support JSON mode; the prompt already asks for JSON, so retry without it.
-    if (res.status === 400 && jsonMode && /response_format|json/i.test(detail)) {
+    // Some models (or OpenRouter routes) don't support JSON mode, and each words the error
+    // differently. The prompt already asks for JSON, so any 400 retries once without it.
+    if (res.status === 400 && jsonMode) {
       jsonMode = false;
       continue;
     }

@@ -1,8 +1,7 @@
 import React from 'react';
-import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
-import { GlassCard } from '../components/Glass';
 import { ChatWindow } from '../components/ChatWindow';
 import type { TabName } from '../components/Sidebar';
 import { BarList, DonutChart, LineChart, PairedBarList } from '../charts/Charts';
@@ -17,6 +16,8 @@ import { CARD_BY_ID, cardIdOf, type CardId, type LayoutKey } from './cards';
 import { EMPLOYEE_SCOPE } from './employeeCardConfig';
 import { EmployeeCard } from './EmployeeCard';
 import { NotesCard } from './NotesCard';
+import { Frame, Kpi, Muted } from './CardFrame';
+import { OVERVIEW_CARDS, OverviewCard } from './OverviewCards';
 
 
 /** Report totals, falling back to adding up the bottlenecks when the report has no totals table. */
@@ -43,77 +44,6 @@ function teamsOf(b: Bottleneck, r: Report): string | undefined {
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
-
-/** Tappable card shell. Number tiles get a small uppercase label; charts get a title. */
-function Frame({
-  id,
-  kind,
-  title,
-  onPress,
-  children,
-}: {
-  id: CardId;
-  kind: 'kpi' | 'chart';
-  title?: string;
-  onPress?: () => void;
-  children: React.ReactNode;
-}) {
-  const { theme } = useTheme();
-  const c = theme.colors;
-  const label = title ?? CARD_BY_ID[id].title;
-  // The card keeps its grid size; anything taller scrolls inside it.
-  const card = (
-    <GlassCard style={[styles.fill, styles.noPad]}>
-      <ScrollView
-        style={styles.fill}
-        contentContainerStyle={kind === 'kpi' ? styles.kpi : styles.chart}
-        showsVerticalScrollIndicator={false}
-        nestedScrollEnabled
-      >
-        <Text
-          numberOfLines={1}
-          style={[kind === 'kpi' ? styles.kpiLabel : styles.chartTitle, { color: kind === 'kpi' ? c.mutedText : c.text }]}
-        >
-          {label}
-        </Text>
-        {children}
-      </ScrollView>
-    </GlassCard>
-  );
-  if (!onPress) return card;
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      style={({ pressed }) => [styles.fill, { opacity: pressed ? 0.88 : 1 }]}
-    >
-      {card}
-    </Pressable>
-  );
-}
-
-function Kpi({ value, caption }: { value: string | undefined; caption?: string }) {
-  const { theme } = useTheme();
-  const c = theme.colors;
-  return (
-    <View>
-      <Text numberOfLines={1} style={[styles.kpiValue, { color: value === undefined ? c.placeholder : c.text }]}>
-        {value ?? '—'}
-      </Text>
-      {caption ? (
-        <Text numberOfLines={2} style={[styles.caption, { color: c.mutedText }]}>
-          {caption}
-        </Text>
-      ) : null}
-    </View>
-  );
-}
-
-function Muted({ children }: { children: React.ReactNode }) {
-  const { theme } = useTheme();
-  return <Text style={[styles.body, { color: theme.colors.mutedText }]}>{children}</Text>;
-}
 
 function Row({ name, value }: { name: string; value?: string }) {
   const { theme } = useTheme();
@@ -195,6 +125,8 @@ function ReportCard({ id, onNavigate }: { id: CardId; onNavigate: (tab: TabName)
       </Frame>
     );
   }
+
+  if (OVERVIEW_CARDS.has(id)) return <OverviewCard id={id} report={report} onNavigate={onNavigate} />;
 
   const toReport = () => onNavigate('report');
   const toSolutions = () => onNavigate('solutions');
