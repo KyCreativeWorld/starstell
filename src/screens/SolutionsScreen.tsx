@@ -12,6 +12,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
 import { GlassButton, GlassCard } from '../components/Glass';
 import { PAGE_MAX_WIDTH, PageHeader } from '../components/PageHeader';
+import { EstimateBanner } from '../components/EstimateBanner';
 import { NoReportPanel } from '../components/NoReportPanel';
 import { Segmented } from '../components/Segmented';
 import { useToast } from '../components/Toast';
@@ -45,11 +46,13 @@ export function SolutionsScreen({
   focusKey,
   onOpenReport,
   onStartAudit,
+  onFullAudit,
 }: {
   /** A solution (key) or a bottleneck's group (bottleneckId) to scroll to. A new object scrolls again. */
   focusKey?: SolutionFocus | null;
   onOpenReport: () => void;
   onStartAudit: () => void;
+  onFullAudit?: () => void;
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
@@ -183,6 +186,7 @@ export function SolutionsScreen({
           report.bottlenecks.filter((b) => b.options.length).length
         } bottlenecks · ${recommended.length} recommended · ${approved.length} approved`}
       />
+      <EstimateBanner onFullAudit={onFullAudit} />
 
       <View style={styles.kpis}>
         <KpiTile label="Upfront cost" value={formatMoney(upfront, true)} hint={kpiWord} hintTone="muted" />

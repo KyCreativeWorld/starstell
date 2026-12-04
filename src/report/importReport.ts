@@ -171,6 +171,8 @@ export async function importReport(
       report.notes.push(
         "This report wasn't in the Starstell report layout, so the AI mapped its content into it. Check key figures against the original.",
       );
+      // A demo report states what its company-wide estimates assume; keep that even if the AI left it out.
+      report.estimateBasis ??= /Estimate basis:[^\n|]+/i.exec(source)?.[0].replace(/[*_]/g, '').trim();
     } catch (e2) {
       if (opts.signal?.aborted || !(e2 instanceof ReportParseError)) throw e2;
       // The app's own reading of a report in another layout is too thin to show (a team called

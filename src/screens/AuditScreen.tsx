@@ -20,14 +20,22 @@ export function AuditScreen({
   page,
   onNavigate,
   onAuditPage,
+  fullAuditRequest = 0,
 }: {
   page: AuditPage;
+  /** Goes up each time another page asks for the full audit (e.g. a demo report's "Start full audit"). */
+  fullAuditRequest?: number;
   onNavigate?: (tab: TabName) => void;
   onAuditPage?: (page: AuditPage) => void;
 }) {
   const openReport = () => onNavigate?.('report');
   const startAudit = () => onAuditPage?.('new');
   const [mode, setMode] = useState<Mode>('full');
+  const [seenRequest, setSeenRequest] = useState(fullAuditRequest);
+  if (fullAuditRequest !== seenRequest) {
+    setSeenRequest(fullAuditRequest);
+    setMode('full');
+  }
   const toggle = <Segmented label="Audit mode" options={MODES} value={mode} onChange={setMode} />;
   const isNew = page === 'new';
 

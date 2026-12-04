@@ -32,6 +32,7 @@ function Root() {
   const [reportFocus, setReportFocus] = useState<ReportFocus | null>(null);
   const [solutionFocus, setSolutionFocus] = useState<SolutionFocus | null>(null);
   const [auditPage, setAuditPage] = useState<AuditPage>('new');
+  const [fullAuditRequest, setFullAuditRequest] = useState(0);
   const compact = width < SIDEBAR_COLLAPSE_BELOW;
 
   const navigate = (target: SearchTarget) => {
@@ -41,6 +42,11 @@ function Root() {
     if (target.auditPage) setAuditPage(target.auditPage);
   };
   const startAudit = () => navigate({ tab: 'audit', auditPage: 'new' });
+  /** New audit in Full audit mode (from a demo report's estimate banner). */
+  const startFullAudit = () => {
+    setFullAuditRequest((n) => n + 1);
+    startAudit();
+  };
   /** Tab links from screens; "audit" opens New audit. */
   const goTab = (t: TabName) => (t === 'audit' ? startAudit() : setTab(t));
 
@@ -58,10 +64,10 @@ function Root() {
         <View style={[styles.root, { paddingBottom: insets.bottom, paddingRight: insets.right }]}>
           {/* Screens stay mounted so the chat and the selected team survive tab switches. */}
           <View style={[styles.root, tab !== 'home' && styles.hidden]}>
-            <DashboardScreen onNavigate={goTab} />
+            <DashboardScreen onNavigate={goTab} onFullAudit={startFullAudit} />
           </View>
           <View style={[styles.root, tab !== 'report' && styles.hidden]}>
-            <ReportScreen active={tab === 'report'} focus={reportFocus} />
+            <ReportScreen active={tab === 'report'} focus={reportFocus} onFullAudit={startFullAudit} />
           </View>
           {tab === 'bottlenecks' ? (
             <View style={styles.root}>
@@ -72,12 +78,13 @@ function Root() {
                 }}
                 onOpenReport={() => setTab('report')}
                 onStartAudit={startAudit}
+                onFullAudit={startFullAudit}
               />
             </View>
           ) : null}
           {tab === 'skills' ? (
             <View style={styles.root}>
-              <SkillsScreen onOpenReport={() => setTab('report')} onStartAudit={startAudit} />
+              <SkillsScreen onOpenReport={() => setTab('report')} onStartAudit={startAudit} onFullAudit={startFullAudit} />
             </View>
           ) : null}
           {tab === 'timelines' ? (
@@ -87,11 +94,16 @@ function Root() {
           ) : null}
           {tab === 'solutions' ? (
             <View style={styles.root}>
-              <SolutionsScreen focusKey={solutionFocus} onOpenReport={() => setTab('report')} onStartAudit={startAudit} />
+              <SolutionsScreen
+                focusKey={solutionFocus}
+                onOpenReport={() => setTab('report')}
+                onStartAudit={startAudit}
+                onFullAudit={startFullAudit}
+              />
             </View>
           ) : null}
           <View style={[styles.root, tab !== 'audit' && styles.hidden]}>
-            <AuditScreen page={auditPage} onNavigate={goTab} onAuditPage={setAuditPage} />
+            <AuditScreen page={auditPage} onNavigate={goTab} onAuditPage={setAuditPage} fullAuditRequest={fullAuditRequest} />
           </View>
           {tab === 'settings' ? (
             <View style={styles.root}>

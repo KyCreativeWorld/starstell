@@ -76,6 +76,12 @@ export interface Report {
   engagementPeriod?: string;
   executiveSummary?: string;
   decisionRequested?: string;
+  /**
+   * Set when the report's figures are estimates scaled up from a sample (the
+   * demo audit): the report's own "Estimate basis: …" sentence. The app then
+   * labels its numbers as estimates.
+   */
+  estimateBasis?: string;
   assumptions: LabeledValue[];
   teams: Team[];
   bottlenecks: Bottleneck[];

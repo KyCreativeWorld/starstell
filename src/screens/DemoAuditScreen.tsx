@@ -52,6 +52,9 @@ export function DemoAuditScreen({
   const [loadNote, setLoadNote] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [name, setName] = useState('');
+  // Headcount, so the demo can scale its sample to the whole company.
+  const [employees, setEmployees] = useState('');
+  const [teamSizes, setTeamSizes] = useState('');
   const [folder, setFolder] = useState<AuditFolder | null>(null);
   const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -156,6 +159,7 @@ export function DemoAuditScreen({
         auditName,
         data: fit.data,
         trim: fit.trim,
+        headcount: { total: Number(employees.replace(/[^\d.]/g, '')) || undefined, teams: teamSizes },
         signal: controller.signal,
         onProgress: setProgress,
       });
@@ -214,7 +218,11 @@ export function DemoAuditScreen({
   const cancel = () => abortRef.current?.abort();
 
   const details = (
-    <StepCard n={1} title="Details" subtitle="Who the demo is for.">
+    <StepCard
+      n={1}
+      title="Details"
+      subtitle="Who the demo is for, and how many people work there. The demo scales what it finds in the sample to the whole company, assuming everyone works about the same."
+    >
       <Field
         label="Client or demo name"
         value={name}
@@ -224,6 +232,21 @@ export function DemoAuditScreen({
         }}
         placeholder="e.g. Company demo"
         autoCapitalize="sentences"
+      />
+      <Field
+        label="Employees at the company (optional)"
+        value={employees}
+        onChangeText={(v) => setEmployees(v.replace(/[^\d,]/g, ''))}
+        placeholder="e.g. 120"
+        keyboardType="number-pad"
+        hint="Without it, the demo uses a headcount from the data (such as an employee list) if there is one."
+      />
+      <Field
+        label="Team sizes (optional)"
+        value={teamSizes}
+        onChangeText={setTeamSizes}
+        placeholder="e.g. Sales 40, Support 25, Finance 8"
+        autoCapitalize="words"
       />
     </StepCard>
   );
@@ -319,7 +342,7 @@ export function DemoAuditScreen({
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <PageHeader
           title="New audit"
-          subtitle="Demo mode: a quick, single-pass audit for live demos. Upload almost any workplace data, even a day or two for one person, and it finds bottlenecks and improvement opportunities with illustrative costs in a few minutes."
+          subtitle="Demo mode: a quick, single-pass audit for live demos. Upload almost any workplace data, even a day or two for one person, and it finds bottlenecks and improvement opportunities in a few minutes, with company-wide cost estimates scaled up from the sample."
           actions={headerActions}
         />
 

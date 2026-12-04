@@ -4,6 +4,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
 import { GlassCard } from '../components/Glass';
 import { PAGE_MAX_WIDTH, PageHeader } from '../components/PageHeader';
+import { EstimateBanner } from '../components/EstimateBanner';
 import { NoReportPanel } from '../components/NoReportPanel';
 import { useReport } from '../report/ReportContext';
 import { formatCount, formatHours } from '../report/format';
@@ -15,7 +16,15 @@ const NA = 'Not available';
  * loaded report and its reskilling options; skill coverage needs data audits
  * don't collect yet, so it says "Not available".
  */
-export function SkillsScreen({ onOpenReport, onStartAudit }: { onOpenReport: () => void; onStartAudit: () => void }) {
+export function SkillsScreen({
+  onOpenReport,
+  onStartAudit,
+  onFullAudit,
+}: {
+  onOpenReport: () => void;
+  onStartAudit: () => void;
+  onFullAudit?: () => void;
+}) {
   const { theme } = useTheme();
   const c = theme.colors;
   const { report } = useReport();
@@ -40,6 +49,7 @@ export function SkillsScreen({ onOpenReport, onStartAudit }: { onOpenReport: () 
   return (
     <ScrollView contentContainerStyle={styles.scroll}>
       <PageHeader title="Skills" subtitle={`Teams and reskilling · ${report.teams.length} teams`} />
+      <EstimateBanner onFullAudit={onFullAudit} />
 
       <GlassCard style={styles.card}>
         <Text style={[styles.cardTitle, { color: c.text }]}>Teams</Text>

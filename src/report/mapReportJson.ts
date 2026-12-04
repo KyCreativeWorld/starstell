@@ -20,6 +20,7 @@ export const REPORT_JSON_GUIDE = `Return ONE JSON object with exactly this shape
   "engagement_period": string|null, // dates the data covers
   "executive_summary": string|null, // one paragraph: headline findings and money
   "decision_requested": string|null,
+  "estimate_basis": string|null,    // the source's "Estimate basis: …" sentence, when its figures are company-wide estimates (see rules)
   "assumptions": [{"label": string, "value": string}],
   "teams": [{"name": string, "headcount": number|null, "employees_affected": number|null, "hours_lost_per_week": number|null}],
   "bottlenecks": [{
@@ -28,7 +29,7 @@ export const REPORT_JSON_GUIDE = `Return ONE JSON object with exactly this shape
     "hours_per_employee_per_week": number|null,
     "employees_affected": number|null,
     "total_hours_per_week": number|null,
-    "annual_cost": number|null,       // dollars per year, MEASURED only (see rules)
+    "annual_cost": number|null,       // dollars per year, base case (see rules for estimates)
     "feasibility": "High"|"Medium"|"Low"|null,
     "summary": string|null,           // one sentence
     "what_happens_today": string|null,
@@ -56,7 +57,9 @@ Rules:
 - Use only facts stated in the source. Never invent numbers, names, teams or options.
 - Every problem the source names is a bottleneck: bottlenecks, opportunities, issues, findings, and the problem behind each recommended fix. List each one once (merge the same problem found in several teams and list all those teams). Include it even when its hours and costs are not available. There must be at least one bottleneck if the source names any problem.
 - Each recommended fix becomes an option of the bottleneck it fixes; mark the source's recommended fix "recommended": true.
-- Numbers are plain JSON numbers (6.5, 12345), not strings. A figure the source marks as not available, partial, extrapolated or illustrative only is NOT a measured value: leave the number field null and put the figure in "impact" with a label that says so (e.g. {"label": "Illustrative annual cost", "value": "$11,045 (low $7,553, high $17,469)"}). Observed figures from a short sample go in "impact" labeled as observed.
+- Numbers are plain JSON numbers (6.5, 12345), not strings. Use the base case where the source gives low / base / high.
+- Company-wide estimates: when the source states its basis in a sentence starting "Estimate basis:" (a sample scaled up to the whole company or team), copy that sentence into "estimate_basis" and fill the number fields with its company-wide base-case estimates: hours_per_employee_per_week (per affected employee), employees_affected, total_hours_per_week and annual_cost for each bottleneck, and headcount, employees_affected and hours_lost_per_week for each team it gives figures for. Put the low / high range and the observed sample figures in "impact" with labels that say so (e.g. {"label": "Estimated annual cost, company-wide (low / base / high)", "value": "$80,000 / $110,000 / $150,000"}).
+- Otherwise ("estimate_basis" null): a figure the source marks as not available, partial, extrapolated or illustrative only is NOT a measured value: leave the number field null and put the figure in "impact" with a label that says so (e.g. {"label": "Illustrative annual cost", "value": "$11,045 (low $7,553, high $17,469)"}). Observed figures from a short sample go in "impact" labeled as observed.
 - Keep evidence IDs (e.g. F3:R12, E-1a2b3c4d5e6f) in the text where the source cites them.`;
 
 const str = (v: unknown): string | undefined => {
@@ -214,6 +217,7 @@ export function reportFromJson(json: unknown, fileName: string): Report {
     engagementPeriod: str(j.engagement_period),
     executiveSummary: str(j.executive_summary),
     decisionRequested: str(j.decision_requested),
+    estimateBasis: str(j.estimate_basis),
     assumptions: labeled(j.assumptions),
     teams,
     bottlenecks,

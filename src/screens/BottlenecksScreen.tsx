@@ -5,6 +5,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
 import { GlassCard } from '../components/Glass';
 import { PAGE_MAX_WIDTH, PageHeader } from '../components/PageHeader';
+import { EstimateBanner } from '../components/EstimateBanner';
 import { NoReportPanel } from '../components/NoReportPanel';
 import { Icon } from '../components/Icon';
 import { Badge } from '../components/ui/Badge';
@@ -26,10 +27,12 @@ export function BottlenecksScreen({
   onOpenSolutions,
   onOpenReport,
   onStartAudit,
+  onFullAudit,
 }: {
   onOpenSolutions: (bottleneckId: string) => void;
   onOpenReport: () => void;
   onStartAudit: () => void;
+  onFullAudit?: () => void;
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
@@ -57,6 +60,7 @@ export function BottlenecksScreen({
   return (
     <ScrollView contentContainerStyle={styles.scroll}>
       <PageHeader title="Bottlenecks" subtitle="Where time and money are lost, ranked, with links to the fixes." />
+      <EstimateBanner onFullAudit={onFullAudit} />
 
       <View style={styles.kpis}>
         <KpiTile label="Bottlenecks" value={String(list.length)} hint={`${withSolutions} with solutions`} hintTone="muted" />

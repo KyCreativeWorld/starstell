@@ -22,6 +22,7 @@ import { VisualPicker, type ReportVisual } from '../components/VisualPicker';
 import { useReport } from '../report/ReportContext';
 import { useToast } from '../components/Toast';
 import { PageHeader } from '../components/PageHeader';
+import { EstimateBanner } from '../components/EstimateBanner';
 import { ReportPicker } from '../components/ReportPicker';
 import { RecentReportList } from '../components/HeaderControls';
 import { canExportReport, downloadReport } from '../report/exportReport';
@@ -48,7 +49,15 @@ export interface ReportFocus {
 }
 
 /** `active` is false while another tab is showing (pauses the sky animation). */
-export function ReportScreen({ active, focus }: { active: boolean; focus?: ReportFocus | null }) {
+export function ReportScreen({
+  active,
+  focus,
+  onFullAudit,
+}: {
+  active: boolean;
+  focus?: ReportFocus | null;
+  onFullAudit?: () => void;
+}) {
   const { theme } = useTheme();
   const c = theme.colors;
   const { report, loaded, setReport, clearReport, history } = useReport();
@@ -184,6 +193,7 @@ export function ReportScreen({ active, focus }: { active: boolean; focus?: Repor
       busy={busy}
       reading={reading}
       error={error}
+      onFullAudit={onFullAudit}
     />
   );
 }
@@ -201,6 +211,7 @@ function ReportView({
   busy,
   reading,
   error,
+  onFullAudit,
 }: {
   report: Report;
   active: boolean;
@@ -214,6 +225,7 @@ function ReportView({
   busy: boolean;
   reading: boolean;
   error: string | null;
+  onFullAudit?: () => void;
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
@@ -320,6 +332,7 @@ function ReportView({
           {error}
         </Text>
       ) : null}
+      <EstimateBanner onFullAudit={onFullAudit} />
       <ReportPicker open={picking} onClose={() => setPicking(false)} onUpload={onReplace} />
     </View>
     <View style={styles.layout}>

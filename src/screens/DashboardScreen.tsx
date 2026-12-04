@@ -18,6 +18,7 @@ import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
 import { GlassButton } from '../components/Glass';
 import { PAGE_MAX_WIDTH, PageHeader } from '../components/PageHeader';
+import { EstimateBanner } from '../components/EstimateBanner';
 import { NoReportPanel } from '../components/NoReportPanel';
 import { sidebarWidthFor, type TabName } from '../components/Sidebar';
 import { useReport } from '../report/ReportContext';
@@ -76,7 +77,7 @@ type DragHandlers = {
  * home screen: cards wiggle, − removes one, + adds from a gallery, and you hold
  * and drag a card to move it.
  */
-export function DashboardScreen({ onNavigate }: { onNavigate: (tab: TabName) => void }) {
+export function DashboardScreen({ onNavigate, onFullAudit }: { onNavigate: (tab: TabName) => void; onFullAudit?: () => void }) {
   const { theme } = useTheme();
   const c = theme.colors;
   const { report, loaded } = useReport();
@@ -231,6 +232,7 @@ export function DashboardScreen({ onNavigate }: { onNavigate: (tab: TabName) => 
             </>
           }
         />
+        <EstimateBanner onFullAudit={onFullAudit} />
 
         <View
           // Mouse drags shouldn't select text on the web while rearranging.
