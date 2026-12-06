@@ -12,28 +12,26 @@ import { DatePickerSheet } from '../components/DatePickerSheet';
 import { type ActivityKind, isWorkday, recentWorkdays, TYPICAL_SAMPLE_DAYS } from './dayTimeline';
 
 /**
- * Timeline colors: brand teal for focused work, deep indigo for meetings, light
+ * Timeline colors: brand teal for focused work, gold for meetings, light
  * gray for routine admin, and red for time lost to bottlenecks. Chosen so every
  * pair stays distinct with red-blind, green-blind and blue-blind vision (checked
  * with Machado et al. 2009 simulation: smallest difference about ΔE 22).
  */
 export const KIND_COLORS: Record<ActivityKind, string> = {
   focus: '#1f97ad',
-  meeting: '#3b3f8f',
+  meeting: '#e0a100',
   admin: '#b8c1c5',
   lost: '#d64545',
 };
 
-/** Color names for the color key. */
-export const KIND_COLOR_NAMES: Record<ActivityKind, string> = {
-  focus: 'Teal',
-  meeting: 'Indigo',
-  admin: 'Gray',
-  lost: 'Red',
-};
-
 export function useKindColors(): Record<ActivityKind, string> {
   return KIND_COLORS;
+}
+
+/** The color for an activity kind, or a neutral gray for kinds without one. */
+export function useActivityColor() {
+  const { theme } = useTheme();
+  return (kind: string) => (KIND_COLORS as Partial<Record<string, string>>)[kind] ?? theme.colors.mutedText;
 }
 
 export type DayMode = 'typical' | 'recent' | 'date';

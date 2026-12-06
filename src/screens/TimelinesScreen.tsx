@@ -1,8 +1,8 @@
 /**
  * Timelines tab: how the workday is spent across the company and in each team,
  * built from the SAMPLE day timelines. One day choice (typical day, a recent
- * workday or a picked date) drives every chart on the page. Also: the fixed
- * activity color key, task switching per team (sample) and unused software
+ * workday or a picked date) drives every chart on the page; each chart has its
+ * own color legend. Also: task switching per team (sample) and unused software
  * seats (from the loaded audit, when it has license data).
  */
 import React, { useState } from 'react';
@@ -25,9 +25,8 @@ import {
   LUNCH_START,
 } from '../employees/dayTimeline';
 import { averageMinutes, blocksFor, type KindCounts, peakSlot, type Slot, SLOT_MINUTES, slotShares } from '../employees/teamTimeline';
-import { DaySelector, useDaySelection } from '../employees/DaySelector';
+import { DaySelector, useActivityColor, useDaySelection } from '../employees/DaySelector';
 import { useReport } from '../report/ReportContext';
-import { ColorKey, useActivityColor } from '../timelines/ColorKey';
 import { SwitchingCard, SwitchingKpis } from '../timelines/SwitchingCard';
 import { LicenseCard } from '../timelines/LicenseCard';
 import { switchMetrics } from '../timelines/switching';
@@ -78,7 +77,6 @@ export function TimelinesScreen() {
         <DaySelector sel={sel} />
       </GlassCard>
 
-      <ColorKey />
 
       {!all.length ? (
         <GlassCard style={styles.card}>
