@@ -92,7 +92,7 @@ export const CARDS: CardDef[] = [
   { id: 'costByTeam', title: 'Cost by team', description: 'Pie chart of cost per team', size: '2x2' },
   { id: 'costVsSavings', title: 'Upfront cost vs. annual savings', description: 'Bar chart for the recommended plan', size: '2x2' },
   { id: 'savingsCurve', title: 'Cumulative net savings', description: 'Line graph of savings over three years', size: '2x2' },
-  { id: 'teams', title: 'Top teams', description: 'Teams losing the most hours', size: '2x2' },
+  { id: 'teams', title: 'Most held back teams', description: 'Teams losing the most hours', size: '2x2' },
   { id: 'topBottleneck', title: 'Top bottleneck', description: 'The costliest bottleneck', size: '2x1' },
   { id: 'quickWins', title: 'Quick wins', description: 'Bottlenecks that are easiest to fix', size: '2x2' },
   { id: 'reportInfo', title: 'Report', description: 'Client, date and who prepared it', size: '2x1' },

@@ -1,18 +1,14 @@
 import { Platform } from 'react-native';
 
-export type ThemeName = 'cyan' | 'light_calm' | 'lavender_space' | 'cyan_space' | 'safe_space';
+export type ThemeName = 'light_calm';
 
 export interface Theme {
   name: ThemeName;
   label: string;
   /** Whether the background is dark (controls status bar + star field). */
   dark: boolean;
-  /** Show the blinking star field behind the content. */
-  stars: boolean;
   /** Clean, flat surfaces: no glossy reflections on buttons. */
   flat?: boolean;
-  /** Chart marks (bars, slices, areas) turn night-sky black with tiny twinkling stars. */
-  twinkle?: boolean;
   /** Strength of the glossy reflection on glass (non-filled) buttons, 0–1. */
   glassReflection: number;
   colors: {
@@ -30,7 +26,7 @@ export interface Theme {
     glassSheen: string;
     /** More opaque glass for large panels (chat window). */
     panel: string;
-    /** Near-opaque fill for popup menus (theme picker). */
+    /** Near-opaque fill for popup menus. */
     menu: string;
     /** Left navigation sidebar. */
     sidebar: string;
@@ -57,48 +53,6 @@ export interface Theme {
   };
 }
 
-// Colors taken from style_guide/cyan_theme.png
-const cyan: Theme = {
-  name: 'cyan',
-  label: 'Cyan',
-  dark: false,
-  stars: false,
-  glassReflection: 1,
-  colors: {
-    background: '#eef4f6',
-    text: '#2e3537',
-    mutedText: 'rgba(46, 53, 55, 0.65)',
-    primary: '#5997a6',
-    accent: '#3d6069',
-    glass: 'rgba(255, 255, 255, 0.32)',
-    glassBorder: 'rgba(255, 255, 255, 0.6)',
-    glassHighlight: 'rgba(255, 255, 255, 0.95)',
-    glassSheen:
-      'linear-gradient(135deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0.08) 45%, rgba(255, 255, 255, 0) 60%)',
-    panel: 'rgba(255, 255, 255, 0.4)',
-    menu: 'rgba(238, 244, 246, 0.95)',
-    sidebar: '#3f7f8f',
-    sidebarText: '#ffffff',
-    sidebarMuted: 'rgba(255, 255, 255, 0.72)',
-    sidebarActive: 'rgba(255, 255, 255, 0.16)',
-    backgroundGlow:
-      'radial-gradient(circle at 12% 18%, rgba(89, 151, 166, 0.38) 0%, rgba(89, 151, 166, 0) 38%), ' +
-      'radial-gradient(circle at 62% 35%, rgba(89, 151, 166, 0.30) 0%, rgba(89, 151, 166, 0) 30%), ' +
-      'radial-gradient(circle at 88% 55%, rgba(61, 96, 105, 0.28) 0%, rgba(61, 96, 105, 0) 40%), ' +
-      'radial-gradient(circle at 30% 92%, rgba(89, 151, 166, 0.25) 0%, rgba(89, 151, 166, 0) 35%)',
-    inputBg: 'rgba(255, 255, 255, 0.45)',
-    inputBorder: 'rgba(89, 151, 166, 0.35)',
-    placeholder: 'rgba(46, 53, 55, 0.4)',
-    buttonBg: 'rgba(89, 151, 166, 0.88)',
-    buttonText: '#eef4f6',
-    success: '#3d6069',
-    danger: '#a14a4a',
-    good: '#3c7a4e',
-    warn: '#9a6614',
-    shadow: '#3d6069',
-  },
-};
-
 // Light Calm: a clean, flat take on Cyan. Cool porcelain page, solid white
 // surfaces with hairline borders, and a refined cyan — no frosted glass, sheen,
 // reflections or background glows.
@@ -106,7 +60,6 @@ const lightCalm: Theme = {
   name: 'light_calm',
   label: 'Light Calm',
   dark: false,
-  stars: false,
   flat: true,
   glassReflection: 0,
   colors: {
@@ -140,108 +93,8 @@ const lightCalm: Theme = {
   },
 };
 
-// Colors taken from style_guide/lavender_space_theme.png
-const lavenderSpace: Theme = {
-  name: 'lavender_space',
-  label: 'Lavender Space',
-  dark: true,
-  stars: true,
-  glassReflection: 0.4,
-  colors: {
-    background: '#1b1b1e',
-    text: '#fbfaff',
-    mutedText: 'rgba(251, 250, 255, 0.6)',
-    primary: '#d5b5dd',
-    accent: '#d5b5dd',
-    glass: 'rgba(251, 250, 255, 0.05)',
-    glassBorder: 'rgba(251, 250, 255, 0.14)',
-    glassHighlight: 'rgba(251, 250, 255, 0.35)',
-    glassSheen:
-      'linear-gradient(135deg, rgba(251, 250, 255, 0.10) 0%, rgba(251, 250, 255, 0.02) 45%, rgba(251, 250, 255, 0) 60%)',
-    panel: 'rgba(27, 27, 30, 0.55)',
-    menu: 'rgba(27, 27, 30, 0.92)',
-    sidebar: '#24232a',
-    sidebarText: '#fbfaff',
-    sidebarMuted: 'rgba(251, 250, 255, 0.6)',
-    sidebarActive: 'rgba(213, 181, 221, 0.16)',
-    // Faint lavender nebula; the background stays primarily black per the style guide.
-    backgroundGlow:
-      'radial-gradient(circle at 85% 15%, rgba(213, 181, 221, 0.10) 0%, rgba(213, 181, 221, 0) 40%), ' +
-      'radial-gradient(circle at 10% 80%, rgba(213, 181, 221, 0.07) 0%, rgba(213, 181, 221, 0) 40%)',
-    // Darker fill so stars don't sit behind typed text.
-    inputBg: 'rgba(27, 27, 30, 0.6)',
-    inputBorder: 'rgba(213, 181, 221, 0.3)',
-    placeholder: 'rgba(251, 250, 255, 0.35)',
-    buttonBg: 'rgba(213, 181, 221, 0.85)',
-    buttonText: '#1b1b1e',
-    success: '#c9e8c4',
-    danger: '#f2a7a7',
-    good: '#c9e8c4',
-    warn: '#f2d58c',
-    shadow: '#000000',
-  },
-};
-
-// Cyan Space: the clean, flat Light Calm look, but charts are black with twinkling stars.
-const cyanSpace: Theme = {
-  ...lightCalm,
-  name: 'cyan_space',
-  label: 'Cyan Space',
-  twinkle: true,
-};
-
-// Lavender Space's starry black base, with the cyan theme's cyan in place of
-// lavender and white-ish frosted glass like the cyan theme's windows.
-const safeSpace: Theme = {
-  name: 'safe_space',
-  label: 'Safe Space',
-  dark: true,
-  stars: true,
-  glassReflection: 0.8,
-  colors: {
-    background: '#1b1b1e',
-    text: '#fbfaff',
-    mutedText: 'rgba(251, 250, 255, 0.7)',
-    primary: '#5997a6',
-    accent: '#5997a6',
-    glass: 'rgba(255, 255, 255, 0.24)',
-    glassBorder: 'rgba(255, 255, 255, 0.45)',
-    glassHighlight: 'rgba(255, 255, 255, 0.85)',
-    glassSheen:
-      'linear-gradient(135deg, rgba(255, 255, 255, 0.30) 0%, rgba(255, 255, 255, 0.06) 45%, rgba(255, 255, 255, 0) 60%)',
-    panel: 'rgba(255, 255, 255, 0.24)',
-    menu: 'rgba(72, 76, 80, 0.94)',
-    sidebar: '#2f6a78',
-    sidebarText: '#fbfaff',
-    sidebarMuted: 'rgba(251, 250, 255, 0.72)',
-    sidebarActive: 'rgba(255, 255, 255, 0.16)',
-    // Faint cyan nebula; the background stays primarily black.
-    backgroundGlow:
-      'radial-gradient(circle at 85% 15%, rgba(89, 151, 166, 0.14) 0%, rgba(89, 151, 166, 0) 40%), ' +
-      'radial-gradient(circle at 10% 80%, rgba(89, 151, 166, 0.10) 0%, rgba(89, 151, 166, 0) 40%)',
-    // Darker fill so stars don't sit behind typed text.
-    inputBg: 'rgba(27, 27, 30, 0.55)',
-    inputBorder: 'rgba(89, 151, 166, 0.55)',
-    placeholder: 'rgba(251, 250, 255, 0.4)',
-    buttonBg: 'rgba(89, 151, 166, 0.88)',
-    buttonText: '#fbfaff',
-    success: '#c9e8c4',
-    danger: '#f2a7a7',
-    good: '#c9e8c4',
-    warn: '#f2d58c',
-    shadow: '#000000',
-  },
-};
-
-export const themes: Record<ThemeName, Theme> = {
-  cyan,
-  light_calm: lightCalm,
-  lavender_space: lavenderSpace,
-  cyan_space: cyanSpace,
-  safe_space: safeSpace,
-};
-
-export const themeList: Theme[] = [cyan, lightCalm, lavenderSpace, cyanSpace, safeSpace];
+/** Light Calm is the app's only theme. */
+export const themes: Record<ThemeName, Theme> = { light_calm: lightCalm };
 
 export const DEFAULT_THEME: ThemeName = 'light_calm';
 

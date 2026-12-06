@@ -4,7 +4,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
 import { Icon, type IconName } from './Icon';
-import { ThemePicker } from './ThemePicker';
 import { AUDIT_PAGES, type AuditPage } from '../audit/auditPages';
 
 // The cyan logo without its square, so it sits directly on every theme's sidebar color.
@@ -20,8 +19,10 @@ const TABS: { name: TabName; label: string; icon: IconName }[] = [
   { name: 'timelines', label: 'Timelines', icon: 'timeline' },
   { name: 'solutions', label: 'Solutions', icon: 'solutions' },
   { name: 'audit', label: 'Audit', icon: 'audit' },
-  { name: 'settings', label: 'Settings', icon: 'settings' },
 ];
+
+/** Pinned to the bottom of the sidebar, below the scrolling tab list. */
+const SETTINGS_TAB: { name: TabName; label: string; icon: IconName } = { name: 'settings', label: 'Settings', icon: 'settings' };
 
 export const SIDEBAR_WIDTH = 96;
 export const SIDEBAR_RAIL_WIDTH = 78;
@@ -69,7 +70,7 @@ export function Sidebar({
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
 
       const s = latest.current;
-      const steps: { tab: TabName; page?: AuditPage }[] = TABS.flatMap((t) =>
+      const steps: { tab: TabName; page?: AuditPage }[] = [...TABS, SETTINGS_TAB].flatMap((t) =>
         t.name === 'audit' && s.auditOpen
           ? AUDIT_PAGES.map((p) => ({ tab: 'audit' as const, page: p.key }))
           : [{ tab: t.name }],
@@ -199,11 +200,32 @@ export function Sidebar({
         })}
       </ScrollView>
 
-      <ThemePicker
-        variant="sidebar"
-        compact={compact}
-        menuPosition={{ bottom: insets.bottom + 16, left: width + 8 }}
-      />
+      {(() => {
+        const active = tab === SETTINGS_TAB.name;
+        const color = active ? c.sidebarText : c.sidebarMuted;
+        return (
+          <Pressable
+            onPress={() => onChange(SETTINGS_TAB.name)}
+            accessibilityRole="tab"
+            accessibilityLabel={SETTINGS_TAB.label}
+            accessibilityState={{ selected: active }}
+            style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
+              styles.item,
+              { backgroundColor: active || pressed || hovered ? c.sidebarActive : 'transparent' },
+            ]}
+          >
+            {active ? <View style={[styles.indicator, { backgroundColor: c.sidebarText }]} /> : null}
+            <Icon name={SETTINGS_TAB.icon} color={color} size={compact ? 24 : 28} />
+            <Text
+              style={[styles.itemText, compact && styles.itemTextCompact, { color, fontWeight: active ? '700' : '600' }]}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+            >
+              {SETTINGS_TAB.label}
+            </Text>
+          </Pressable>
+        );
+      })()}
     </View>
   );
 }

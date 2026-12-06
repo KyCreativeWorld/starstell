@@ -1,9 +1,9 @@
-import React, { useId, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, ClipPath, Defs, Line, Path } from 'react-native-svg';
+import Svg, { Circle, Line, Path } from 'react-native-svg';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
-import { ChartBar, SvgStarDust, useChartColors } from './StarDust';
+import { ChartBar, useChartColors } from './chartColors';
 import { HoverLayer, Tooltip, type HoverPoint, type Tip } from './Tooltip';
 
 export type { Tip } from './Tooltip';
@@ -222,7 +222,6 @@ export function DonutChart({
   const { theme } = useTheme();
   const c = theme.colors;
   const colors = useChartColors();
-  const clipId = `donut${useId().replace(/[^a-z0-9]/gi, '')}`;
   const size = 168;
   const r = size / 2;
   const ir = r * 0.62;
@@ -258,8 +257,6 @@ export function DonutChart({
   };
   const shown = hover && slices[hover.index] ? slices[hover.index] : null;
 
-  const ring = `M${r} 0 A${r} ${r} 0 1 1 ${r - 0.01} 0 Z M${r} ${r - ir} A${ir} ${ir} 0 1 0 ${r + 0.01} ${r - ir} Z`;
-
   return (
     <View style={styles.donutWrap} onLayout={(e) => setBox({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}>
       <View
@@ -269,11 +266,6 @@ export function DonutChart({
         }}
       >
         <Svg width={size} height={size}>
-          <Defs>
-            <ClipPath id={clipId}>
-              <Path d={ring} fillRule="evenodd" clipRule="evenodd" />
-            </ClipPath>
-          </Defs>
           {slices.map((s, i) => (
             <Path
               key={s.key}
@@ -282,7 +274,6 @@ export function DonutChart({
               opacity={hover && hover.index !== i ? DIM : 1}
             />
           ))}
-          {colors.twinkle ? <SvgStarDust width={size} height={size} clipId={clipId} seed={7} density={80} /> : null}
           {/* Thin gaps between slices. */}
           {slices.length > 1
             ? slices.map((s) => (
@@ -384,7 +375,6 @@ export function LineChart({
   const { theme } = useTheme();
   const c = theme.colors;
   const colors = useChartColors();
-  const clipId = `line${useId().replace(/[^a-z0-9]/gi, '')}`;
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
 
@@ -421,11 +411,6 @@ export function LineChart({
         {width > 0 ? (
           <>
             <Svg width={width} height={height}>
-              <Defs>
-                <ClipPath id={clipId}>
-                  <Path d={area} />
-                </ClipPath>
-              </Defs>
               {yTicks.map((v) => (
                 <Line
                   key={v}
@@ -439,8 +424,7 @@ export function LineChart({
                   opacity={v === 0 ? 0.5 : 1}
                 />
               ))}
-              <Path d={area} fill={colors.primary} opacity={colors.twinkle ? 1 : 0.14} />
-              {colors.twinkle ? <SvgStarDust width={width} height={height} clipId={clipId} seed={11} density={110} /> : null}
+              <Path d={area} fill={colors.primary} opacity={0.14} />
               <Path d={line} stroke={colors.primary} strokeWidth={2.5} fill="none" strokeLinejoin="round" />
               {marker ? (
                 <>

@@ -44,7 +44,6 @@ export const storage = {
 };
 
 export const STORAGE_KEYS = {
-  theme: 'starstell.theme',
   aiConfig: 'starstell.aiConfig',
   salesforceConfig: 'starstell.salesforceConfig',
   dataFolder: 'starstell.dataFolder',

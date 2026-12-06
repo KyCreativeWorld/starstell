@@ -3,7 +3,6 @@ import { StatusBar } from 'expo-status-bar';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
-import { StarField } from './src/components/StarField';
 import { Sidebar, SIDEBAR_COLLAPSE_BELOW, type TabName } from './src/components/Sidebar';
 import { AppHeader } from './src/components/AppHeader';
 import type { SearchTarget } from './src/search/searchIndex';
@@ -57,7 +56,6 @@ function Root() {
         pointerEvents="none"
         style={[StyleSheet.absoluteFill, { backgroundImage: theme.colors.backgroundGlow }]}
       />
-      {theme.stars ? <StarField /> : null}
       <Sidebar tab={tab} onChange={setTab} compact={compact} auditPage={auditPage} onAuditPage={setAuditPage} />
       <View style={styles.root}>
         <AppHeader onNavigate={navigate} compact={width < 700} medium={width < 1100} />
