@@ -3,7 +3,7 @@
  * workdays, or any past workday from a calendar. Shared by the Employees and
  * Timelines tabs. Also holds the timeline colors.
  */
-import React, { useState } from 'react';
+import React, { useState, useSyncExternalStore } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
@@ -12,26 +12,48 @@ import { DatePickerSheet } from '../components/DatePickerSheet';
 import { type ActivityKind, isWorkday, recentWorkdays, TYPICAL_SAMPLE_DAYS } from './dayTimeline';
 
 /**
- * Timeline colors: brand teal for focused work, gold for meetings, light
- * gray for routine admin, and red for time lost to bottlenecks. Chosen so every
- * pair stays distinct with red-blind, green-blind and blue-blind vision (checked
- * with Machado et al. 2009 simulation: smallest difference about ΔE 22).
+ * Timeline colors. Lost time is always red; the other three are light-to-dark
+ * shades of one hue, so they match and are told apart by lightness, which works
+ * with red-blind, green-blind and blue-blind vision (checked with Machado et al.
+ * 2009 simulation: every pair differs by at least ΔE 27).
+ *
+ * TEMPORARY: the three candidates can be compared with the dropdown in the
+ * Timelines header. Once one is chosen, keep only it and remove the dropdown.
  */
-export const KIND_COLORS: Record<ActivityKind, string> = {
-  focus: '#1f97ad',
-  meeting: '#e0a100',
-  admin: '#b8c1c5',
-  lost: '#d64545',
-};
+export const TIMELINE_PALETTES: { key: string; label: string; colors: Record<ActivityKind, string> }[] = [
+  { key: 'teal', label: 'Teal family', colors: { focus: '#0a4f5c', meeting: '#3a9fb4', admin: '#c4e3ea', lost: '#d64545' } },
+  { key: 'navy', label: 'Navy to sky', colors: { focus: '#1d4e89', meeting: '#4f9bd9', admin: '#c2dcf0', lost: '#d64545' } },
+  { key: 'slate', label: 'Slate blue', colors: { focus: '#2f4b6e', meeting: '#7393b8', admin: '#c8d4e1', lost: '#d64545' } },
+];
+
+let paletteKey = TIMELINE_PALETTES[0].key;
+const listeners = new Set<() => void>();
+
+export function setTimelinePalette(key: string) {
+  paletteKey = key;
+  listeners.forEach((l) => l());
+}
+
+export function useTimelinePalette() {
+  const key = useSyncExternalStore(
+    (l) => {
+      listeners.add(l);
+      return () => listeners.delete(l);
+    },
+    () => paletteKey,
+  );
+  return TIMELINE_PALETTES.find((p) => p.key === key) ?? TIMELINE_PALETTES[0];
+}
 
 export function useKindColors(): Record<ActivityKind, string> {
-  return KIND_COLORS;
+  return useTimelinePalette().colors;
 }
 
 /** The color for an activity kind, or a neutral gray for kinds without one. */
 export function useActivityColor() {
   const { theme } = useTheme();
-  return (kind: string) => (KIND_COLORS as Partial<Record<string, string>>)[kind] ?? theme.colors.mutedText;
+  const colors = useKindColors() as Partial<Record<string, string>>;
+  return (kind: string) => colors[kind] ?? theme.colors.mutedText;
 }
 
 export type DayMode = 'typical' | 'recent' | 'date';

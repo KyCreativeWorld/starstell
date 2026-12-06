@@ -26,6 +26,7 @@ import {
 } from '../employees/dayTimeline';
 import { averageMinutes, blocksFor, type KindCounts, peakSlot, type Slot, SLOT_MINUTES, slotShares } from '../employees/teamTimeline';
 import { DaySelector, useActivityColor, useDaySelection } from '../employees/DaySelector';
+import { PaletteTrial } from '../timelines/PaletteTrial';
 import { useReport } from '../report/ReportContext';
 import { SwitchingCard, SwitchingKpis } from '../timelines/SwitchingCard';
 import { LicenseCard } from '../timelines/LicenseCard';
@@ -71,6 +72,7 @@ export function TimelinesScreen() {
             How the workday is spent across teams · <Text style={{ color: c.accent }}>Sample data</Text>
           </>
         }
+        actions={<PaletteTrial />}
       />
 
       <GlassCard style={styles.card}>
