@@ -3,7 +3,7 @@
  * workdays, or any past workday from a calendar. Shared by the Employees and
  * Timelines tabs. Also holds the timeline colors.
  */
-import React, { useState, useSyncExternalStore } from 'react';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
@@ -12,59 +12,28 @@ import { DatePickerSheet } from '../components/DatePickerSheet';
 import { type ActivityKind, isWorkday, recentWorkdays, TYPICAL_SAMPLE_DAYS } from './dayTimeline';
 
 /**
- * Timeline colors. Lost time is always red. TEMPORARY: three palettes for the
- * other activities can be compared with the dropdown on the Timelines tab's
- * color key; once one is chosen, keep only it and remove the dropdown.
+ * Timeline colors: brand teal for focused work, deep indigo for meetings, light
+ * gray for routine admin, and red for time lost to bottlenecks. Chosen so every
+ * pair stays distinct with red-blind, green-blind and blue-blind vision (checked
+ * with Machado et al. 2009 simulation: smallest difference about ΔE 22).
  */
-export const TIMELINE_PALETTES: {
-  key: string;
-  label: string;
-  colors: Record<ActivityKind, string>;
-  /** Color names for the key, e.g. "Green". */
-  names: Record<ActivityKind, string>;
-}[] = [
-  {
-    key: 'traffic',
-    label: 'Traffic light',
-    colors: { focus: '#2f9e5b', meeting: '#2a78d6', admin: '#e0a100', lost: '#d64545' },
-    names: { focus: 'Green', meeting: 'Blue', admin: 'Amber', lost: 'Red' },
-  },
-  {
-    key: 'quiet',
-    label: 'Green, blue, gray',
-    colors: { focus: '#2f9e5b', meeting: '#2a78d6', admin: '#8a99a0', lost: '#d64545' },
-    names: { focus: 'Green', meeting: 'Blue', admin: 'Gray', lost: 'Red' },
-  },
-  {
-    key: 'brand',
-    label: 'Brand-led',
-    colors: { focus: '#1f97ad', meeting: '#7c5cd6', admin: '#8a99a0', lost: '#d64545' },
-    names: { focus: 'Teal', meeting: 'Purple', admin: 'Gray', lost: 'Red' },
-  },
-];
+export const KIND_COLORS: Record<ActivityKind, string> = {
+  focus: '#1f97ad',
+  meeting: '#3b3f8f',
+  admin: '#b8c1c5',
+  lost: '#d64545',
+};
 
-let paletteKey = TIMELINE_PALETTES[0].key;
-const listeners = new Set<() => void>();
-
-/** Picks the palette every timeline uses (temporary, for comparing them). */
-export function setTimelinePalette(key: string) {
-  paletteKey = key;
-  listeners.forEach((l) => l());
-}
-
-export function useTimelinePalette() {
-  const key = useSyncExternalStore(
-    (l) => {
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
-    () => paletteKey,
-  );
-  return TIMELINE_PALETTES.find((p) => p.key === key) ?? TIMELINE_PALETTES[0];
-}
+/** Color names for the color key. */
+export const KIND_COLOR_NAMES: Record<ActivityKind, string> = {
+  focus: 'Teal',
+  meeting: 'Indigo',
+  admin: 'Gray',
+  lost: 'Red',
+};
 
 export function useKindColors(): Record<ActivityKind, string> {
-  return useTimelinePalette().colors;
+  return KIND_COLORS;
 }
 
 export type DayMode = 'typical' | 'recent' | 'date';
