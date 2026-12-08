@@ -11,6 +11,17 @@ measure from these records.
 Return a JSON object with these sections from Section 7, for the teams in this
 prompt: run_metadata, step4_measures, suppression_log, open_questions.
 
+Also return time_allocation: the hours by task type from Section 4.2, one entry
+per team and category, {"team_id", "category", "hours", "share_of_capacity",
+"low_confidence"}. Use the Step 3 task categories exactly as written, plus
+"unclassified" (always include it, even at 0) and "unbooked" (capacity minus
+booked or logged hours, floored at zero). hours covers the whole observation
+window. share_of_capacity is hours ÷ the team's capacity over the window, or
+null if capacity is unknown. low_confidence is true when unclassified hours are
+over 20% of the team's logged hours. Apply the same suppression rules as
+step4_measures: leave out a team you suppress there. The app shows these as
+team totals only.
+
 Also return working_person_values: one entry per person and measure,
 {"team_id", "measure_id", "person_id", "value", "unit"}, using the
 person-level values you computed. Step 5 needs them for its rank-based tests.

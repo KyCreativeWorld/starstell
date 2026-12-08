@@ -14,9 +14,8 @@ import {
   type LayoutKey,
   spanOf,
 } from './cards';
-import { defaultConfig, EMPLOYEE_SCOPE, type EmployeeCardConfig, type EmployeeScope } from './employeeCardConfig';
-import { MemberList, pickerTitle } from './EmployeeCard';
-import { GlassButton } from '../components/Glass';
+import { type TeamCardConfig, TeamPicker } from './TeamCard';
+import { useReport } from '../report/ReportContext';
 
 /** Widget-gallery style sheet: tap a card to add it to the end of the dashboard. */
 export function AddCardSheet({
@@ -28,8 +27,8 @@ export function AddCardSheet({
 }: {
   visible: boolean;
   layout: LayoutKey[];
-  /** `settings` are saved for the new card (e.g. who an Employee data card shows). */
-  onAdd: (id: CardId, settings?: EmployeeCardConfig) => void;
+  /** `settings` are saved for the new card (e.g. which team a Team card shows). */
+  onAdd: (id: CardId, settings?: TeamCardConfig) => void;
   onReset: () => void;
   onClose: () => void;
 }) {
@@ -37,9 +36,10 @@ export function AddCardSheet({
   const c = theme.colors;
   const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
+  const { report } = useReport();
 
-  // Employee data cards first ask who they should show; the card is only added once that's chosen.
-  const [setup, setSetup] = useState<{ id: CardId; scope: EmployeeScope; draft: EmployeeCardConfig } | null>(null);
+  // A Team card first asks which of the report's teams it shows; the card is only added once that's chosen.
+  const [setup, setSetup] = useState<{ id: CardId } | null>(null);
   // Reopening the sheet always starts at the card list.
   const [wasVisible, setWasVisible] = useState(visible);
   if (visible !== wasVisible) {
@@ -51,17 +51,13 @@ export function AddCardSheet({
     onClose();
   };
   const pick = (d: CardDef) => {
-    const scope = EMPLOYEE_SCOPE[d.id];
-    if (!scope) {
-      onAdd(d.id);
-      return;
-    }
-    // Start with nothing chosen, but keep the kind's default data view.
-    setSetup({ id: d.id, scope, draft: { data: defaultConfig(scope).data, employeeIds: [] } });
+    // Without a report there are no teams to pick; the card asks once a report is loaded.
+    if (d.id === 'employeeTeam' && report?.teams.length) setSetup({ id: d.id });
+    else onAdd(d.id);
   };
-  const finish = (draft: EmployeeCardConfig) => {
+  const finish = (settings: TeamCardConfig) => {
     if (!setup) return;
-    onAdd(setup.id, draft);
+    onAdd(setup.id, settings);
     setSetup(null);
   };
 
@@ -99,39 +95,15 @@ export function AddCardSheet({
               <Pressable onPress={() => setSetup(null)} accessibilityRole="button" hitSlop={8}>
                 <Text style={[styles.done, { color: c.primary }]}>‹ Back</Text>
               </Pressable>
-              <Text style={[styles.title, { color: c.text }]}>{pickerTitle(setup.scope)}</Text>
+              <Text style={[styles.title, { color: c.text }]}>Choose a team</Text>
               <Pressable onPress={close} accessibilityRole="button" hitSlop={8}>
                 <Text style={[styles.done, { color: c.mutedText }]}>Cancel</Text>
               </Pressable>
             </View>
-            <Text style={[styles.hint, { color: c.mutedText }]}>
-              {setup.scope === 'group'
-                ? `Pick the people for this mini team. ${setup.draft.employeeIds?.length ?? 0} selected.`
-                : setup.scope === 'team'
-                  ? 'Pick the team this card shows. You can change it later.'
-                  : 'Pick the person this card shows. You can change it later.'}
-            </Text>
+            <Text style={[styles.hint, { color: c.mutedText }]}>Pick the team this card shows. You can change it later.</Text>
             <ScrollView style={styles.list} contentContainerStyle={styles.pickerContent}>
-              <MemberList
-                scope={setup.scope}
-                cfg={setup.draft}
-                onChange={(patch) => setSetup((s) => (s ? { ...s, draft: { ...s.draft, ...patch } } : s))}
-                onPicked={(patch) => finish({ ...setup.draft, ...patch })}
-              />
+              <TeamPicker teams={report?.teams ?? []} onPick={(t) => finish({ teamId: t.id, teamName: t.name })} />
             </ScrollView>
-            {setup.scope === 'group' ? (
-              <View style={styles.confirm}>
-                <GlassButton
-                  label={
-                    setup.draft.employeeIds?.length
-                      ? `Add mini team (${setup.draft.employeeIds.length})`
-                      : 'Choose at least one person'
-                  }
-                  disabled={!setup.draft.employeeIds?.length}
-                  onPress={() => finish(setup.draft)}
-                />
-              </View>
-            ) : null}
           </>
         ) : (
           <>
@@ -234,8 +206,7 @@ const styles = StyleSheet.create({
   hint: { fontFamily: fonts.body, fontSize: 13, paddingHorizontal: 20, marginTop: 4, marginBottom: 8 },
   list: { flexGrow: 0 },
   listContent: { paddingHorizontal: 20, paddingBottom: 8 },
-  pickerContent: { paddingHorizontal: 12, paddingBottom: 8 },
-  confirm: { paddingHorizontal: 20, paddingTop: 8 },
+  pickerContent: { paddingHorizontal: 20, paddingBottom: 8 },
   section: {
     fontFamily: fonts.body,
     fontSize: 11,

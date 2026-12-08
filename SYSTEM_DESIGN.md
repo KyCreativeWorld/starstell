@@ -1,0 +1,613 @@
+# Starstell System Design
+
+Starstell is an AI workforce consultant. A company uploads workplace data (calendars, chat, timesheets, CRM and warehouse exports) or an existing consulting report. Starstell finds the bottlenecks that cost the company time and money and shows what each one costs. It then recommends fixes: process changes, AI copilots or automation.
+
+This document describes how the system is built and how its parts connect: the frontend, the backend, the external APIs, hosting, and where data is stored.
+
+## Contents
+
+1. [Architecture at a glance](#1-architecture-at-a-glance)
+2. [Build and hosting](#2-build-and-hosting)
+3. [Frontend](#3-frontend)
+4. [Backend: on-device services](#4-backend-on-device-services)
+5. [The Report: the shared data contract](#5-the-report-the-shared-data-contract)
+6. [Data flows](#6-data-flows)
+7. [External APIs](#7-external-apis)
+8. [Storage](#8-storage)
+9. [Platform-specific connections](#9-platform-specific-connections)
+10. [Trust boundaries](#10-trust-boundaries)
+
+---
+
+## 1. Architecture at a glance
+
+Starstell has **no server of its own**. The whole application, including what would usually be the backend (file parsing, the audit pipeline, the analytics engine, PDF reading and writing), runs inside the user's browser or mobile app. The hosting service only delivers one static HTML file.
+
+Data leaves the device in only two directions, and only when the user acts:
+
+- **AI providers.** Prompts go to whichever provider matches the API key the user saved in Settings.
+- **Google.** Sign-in, the folder picker, and uploads of audit results to the user's own Google Drive.
+
+```mermaid
+flowchart LR
+    subgraph Hosting["Static hosting"]
+        GHP["GitHub Pages<br/>(or Vercel)<br/>serves docs/index.html"]
+    end
+
+    subgraph Device["User's device: browser, or iOS/Android app"]
+        UI["Frontend<br/>React Native + react-native-web<br/>screens, dashboard, charts"]
+        State["App state<br/>React context providers"]
+        Svc["On-device backend<br/>report import · AI audit pipeline<br/>demo audit · Starstell engine<br/>PDF reader/writer · evidence"]
+        Store[("Device storage<br/>localStorage · IndexedDB<br/>secure store · app files")]
+        Files[/"User's files<br/>folder or report PDF/Markdown"/]
+    end
+
+    subgraph AI["AI providers (one, chosen by the API key)"]
+        ANT["Anthropic<br/>Messages API"]
+        OAI["OpenAI · Gemini · xAI<br/>Groq · OpenRouter<br/>Chat Completions APIs"]
+    end
+
+    subgraph Google["Google (web only)"]
+        GIS["Google Identity Services<br/>OAuth sign-in"]
+        PICK["Google Picker API"]
+        DRIVE["Google Drive API v3"]
+    end
+
+    GHP -- "one HTML file<br/>(all JS inlined)" --> UI
+    UI <--> State
+    State <--> Svc
+    Svc <--> Store
+    Files -- "read on device" --> Svc
+    Svc -- "prompts (HTTPS)" --> ANT
+    Svc -- "prompts (HTTPS)" --> OAI
+    UI -- "sign-in popup" --> GIS
+    UI -- "choose folder" --> PICK
+    Svc -- "upload results" --> DRIVE
+```
+
+| Layer | Technology | Where it runs |
+|---|---|---|
+| Frontend | Expo SDK 58, React 19, React Native 0.88, react-native-web, react-native-svg | Browser; iOS/Android through Expo |
+| Backend (business logic) | TypeScript modules in `src/` | Same process as the frontend, on the device |
+| AI | User's own API key; Anthropic SDK or OpenAI-style HTTPS endpoints | Provider's cloud |
+| File storage for results | Google Drive (`drive.file` scope) or browser downloads | User's Google account / computer |
+| Local persistence | localStorage, IndexedDB, expo-secure-store, expo-file-system | Device |
+| Hosting | GitHub Pages (via GitHub Actions) or Vercel | Static CDN |
+
+---
+
+## 2. Build and hosting
+
+The web app ships as **one self-contained `docs/index.html`**. All JavaScript and the favicon are inlined in it, so it can be hosted anywhere static, or opened straight from disk.
+
+```mermaid
+flowchart TD
+    subgraph Repo["Repository"]
+        AP["audit_process/<br/>phase_N/pN_prompt.txt<br/>phase_N/step_M_prompt.txt<br/>briefs (.md / .pdf)<br/>demo_audit.md"]
+        SRC["App.tsx + src/**"]
+        PATCH["patches/<br/>@anthropic-ai/sdk patch"]
+    end
+
+    GEN["scripts/gen-audit-materials.mjs"]
+    MAT["src/audit/generated/auditMaterials.ts<br/>(prompts and briefs as code)"]
+    EXP["expo export --platform web<br/>(Metro bundler)"]
+    DIST["dist/<br/>index.html + JS bundles"]
+    HTML["scripts/build-html.mjs<br/>inlines scripts, checks for<br/>syntax old Safari can't parse"]
+    OUT["docs/index.html"]
+
+    AP --> GEN --> MAT --> EXP
+    SRC --> EXP
+    PATCH -- "applied on npm install<br/>(patch-package)" --> EXP
+    EXP --> DIST --> HTML --> OUT
+
+    OUT --> GHA["GitHub Actions<br/>.github/workflows: on push to main"]
+    GHA --> PAGES["GitHub Pages"]
+    OUT --> VER["Vercel (alternative)<br/>vercel.json: build:html → docs/"]
+```
+
+| Step | What happens |
+|---|---|
+| `npm run build:html` | Runs `gen-audit-materials.mjs`, then `build-html.mjs`. |
+| `gen-audit-materials.mjs` | Bundles the audit prompts, briefs and the demo prompt from `audit_process/` into `auditMaterials.ts`, because a static web page can't read local folders. A pipeline step runs only if its prompt file exists. |
+| `expo export` | Metro bundles the app for the web. `metro.config.js` resolves the Anthropic SDK to its CommonJS build to avoid a circular-import crash. |
+| `build-html.mjs` | Inlines every bundle into one HTML file and refuses to ship code that older Safari/iOS can't parse. |
+| `patches/` | A patch to the Anthropic SDK removes a regular expression older Safari can't parse, which would otherwise blank the whole page. |
+| GitHub Actions | On every push to `main`: `npm ci`, `npm run build:html`, then deploys `docs/` to GitHub Pages. |
+| Vercel | Optional. Same build command; every route rewrites to the single page. |
+| iOS / Android | Built from the same code with Expo (`app.json`); EAS can build and submit them. |
+
+---
+
+## 3. Frontend
+
+### 3.1 Application shell
+
+`index.ts` registers `App.tsx`. The app wraps the screens in context providers, which hold the app-wide state; screens read them through hooks.
+
+```mermaid
+flowchart TD
+    EB["ErrorBoundary"] --> SA["SafeAreaProvider"] --> TH["ThemeProvider<br/>Light Calm theme"]
+    TH --> TO["ToastProvider<br/>confirmations"]
+    TO --> AI["AiConfigProvider<br/>saved API key + model"]
+    AI --> DF["DataFolderProvider<br/>Google Drive results folder link"]
+    DF --> PR["ProfileProvider<br/>user's name and role"]
+    PR --> RP["ReportProvider<br/>current report + history of 8"]
+    RP --> EV["EvidenceProvider<br/>evidence lookup + pop-up"]
+    EV --> ROOT["Root<br/>Sidebar · AppHeader · screens"]
+```
+
+Navigation is in-app tab state in `App.tsx`, not URL routing. The Dashboard, Report and Audit screens stay mounted when you switch tabs, so the chat, scroll positions and running audits survive.
+
+### 3.2 Screens and their data sources
+
+| Sidebar tab | Screen | Reads from | Talks to |
+|---|---|---|---|
+| Dashboard | `DashboardScreen` + `src/dashboard/*` (incl. the per-team `TeamCard`) | Current Report (`useReport`); per-card settings | AI provider (embedded chat card) |
+| Report | `ReportScreen` | Current Report, report history, saved original PDF | Report import (upload), export |
+| Bottlenecks | `BottlenecksScreen` | Current Report (+ engine results when present) | — |
+| Skills | `SkillsScreen` | Current Report | — |
+| Timelines | `TimelinesScreen` | Current Report's `timelines` (from a full audit) and team hours lost; licenses from the engine result | — |
+| Solutions | `SolutionsScreen` | Current Report; Approve/Defer decisions | Device storage |
+| Audit → New audit | `NewAuditScreen` / `DemoAuditScreen` | User's folder or files | AI pipeline, engine, Google Drive, report import |
+| Audit → History / Evidence / Evaluation | `src/audit/pages/*` | Run info saved with the report; built-in self-checks | — |
+| Settings | `SettingsScreen` | Saved settings | Device storage |
+
+The **header** (`AppHeader`) provides:
+
+- **Search** (`searchIndex.ts`): searches the current report's headline numbers, teams, bottlenecks and solutions, plus every page and the main settings, and navigates to the match.
+- **Report switcher:** switches among recently loaded reports.
+- **Model badge:** shows the AI provider and model in use.
+- **New audit** button.
+- **Settings** and **profile**.
+
+### 3.3 How screens connect to the rest of the system
+
+```mermaid
+flowchart LR
+    subgraph Screens
+        D[Dashboard]
+        R[Report]
+        B[Bottlenecks]
+        S[Skills]
+        T[Timelines]
+        SO[Solutions]
+        A[Audit]
+        ST[Settings]
+        H[Header search /<br/>report switcher]
+    end
+
+    RC(("ReportContext<br/>current Report"))
+    AC(("AiConfigContext"))
+    DFC(("DataFolderContext"))
+    EVC(("EvidenceContext"))
+
+    D & R & B & S & T & SO & H --> RC
+    A -- "setReport()" --> RC
+    R -- "upload → setReport()" --> RC
+    H -- "switchReport()" --> RC
+    ST -- "save key/model" --> AC
+    ST -- "save Drive folder" --> DFC
+    A --> AC
+    A --> DFC
+    D --> AC
+    D & R & B & SO --> EVC
+    A -- "registerFiles()" --> EVC
+```
+
+---
+
+## 4. Backend: on-device services
+
+These modules act as the backend. They have no UI of their own; screens call them as ordinary functions.
+
+| Service | Main modules | Input → output | Uses AI? |
+|---|---|---|---|
+| **Report import** | `report/importReport.ts`, `report/parseReport.ts`, `report/pdf/pdfDocument.ts`, `pdfLayout.ts`, `pdfStructure.ts`, `report/markdown/markdown.ts`, `report/mapReportJson.ts` | Report PDF or Markdown → `Report` | Only for reports not in the Starstell layout |
+| **Full AI audit** | `audit/readAuditFiles.ts`, `audit/pipeline/runPipeline.ts`, `steps.ts`, `modelClient.ts`, `checkpoint.ts`, `audit/resultsReport.ts` | Folder of workplace data → step outputs (JSON), results report → `Report` | Yes, many prompts |
+| **Demo audit** | `audit/demo/runDemo.ts`, `trimToBudget.ts`, `dates.ts` | Small data sample → Markdown report with company-wide estimates → `Report` | Yes, one main prompt |
+| **Starstell engine** | `engine/detect.ts`, `ingest.ts`, `process.ts`, `solutions.ts`, `licenses.ts`, `stats.ts`, `runEngine.ts`, `toReport.ts` | Normalized company export → computed metrics, ROI, decisions → `Report` | No |
+| **Report export** | `report/reportMarkdown.ts`, `report/pdf/writePdf.ts`, `report/exportReport.ts`, `audit/download.ts` | `Report` → PDF or Markdown that can be re-imported | No |
+| **Evidence** | `evidence/EvidenceContext.tsx`, `audit/runInfo.ts`, `audit/reportCitations.ts` | Evidence IDs (`E-…`, `F3:R12`) → source records | No |
+| **Chat** | `chatClient.ts`, `components/ChatWindow.tsx` | User messages → assistant replies | Yes |
+| **Self-checks** | `audit/selfChecks.ts` | Fixed sample inputs → pass/fail for readers and writers | No |
+| **AI provider detection** | `aiProvider.ts` | API key prefix → provider and endpoint | — |
+
+### 4.1 Full AI audit pipeline
+
+The pipeline defines ten consulting steps in five phases (`steps.ts`) and runs them **one prompt at a time**. Every prompt is a fresh request; no conversation carries over between them.
+
+A step runs only if its prompt file exists in `audit_process/`. **Today only Steps 1, 3, 4 and 5 have prompts**, so a full audit runs those four and skips Step 2 and Steps 6–10 (shown dashed below). Adding a step's prompt file turns it on with no code change.
+
+```mermaid
+flowchart LR
+    subgraph P1["Phase 1"]
+        S1["Step 1<br/>Timelines of each<br/>person's work"] --> S3["Step 3<br/>Task records"] --> S2["Step 2<br/>Work and<br/>skill signals"]
+    end
+    subgraph P2["Phase 2"]
+        S4["Step 4<br/>Time allocation<br/>and wait time"] --> S5["Step 5<br/>Aggregate and<br/>compare teams"] --> S6["Step 6<br/>Reach, Acquire,<br/>Convert, Expand"]
+    end
+    subgraph P3["Phase 3"]
+        S7["Step 7<br/>Find the<br/>bottlenecks"] --> S8["Step 8<br/>ROI per<br/>bottleneck"]
+    end
+    subgraph P4["Phase 4"]
+        S9["Step 9<br/>Fixes"]
+    end
+    subgraph P5["Phase 5"]
+        S10["Step 10<br/>Report and<br/>scorecard"]
+    end
+    P1 --> P2 --> P3 --> P4 --> P5
+    classDef skipped stroke-dasharray: 5 5,color:#888
+    class S2,S6,S7,S8,S9,S10 skipped
+```
+
+- **Batching.** Data is split into batches of about 60,000 tokens. Each batch goes in its own prompt, and the code merges the replies. A reply cut off at the length limit is retried as two smaller batches.
+- **Step strategies:**
+  - *Timelines* (Step 1): first a field map, then identity resolution, then one prompt per batch of people.
+  - *Tasks* (Step 3): records grouped by work item.
+  - *By team* (Step 4): one prompt per team or batch of teams.
+  - *Outputs* (the remaining steps): each reads the earlier steps' outputs.
+- **Identity scrubbing.** Step 1 resolves who is who. From then on, names and emails are replaced with person IDs (`P001`) before data goes into any later prompt. The mapping is never saved with the results, and nothing Step 1 saves holds real names:
+  - The model's notes from the field map and its identity-review reasons get the same replacement. The reasons also have any single word of a name replaced with `[name]`.
+  - File names in the outputs and logs have name words replaced with `[name]`. If Step 1 stops before identities are known, files are listed by ID and type only.
+  - An unreadable reply to the field-map or identity prompt is replaced by a note; its text is never saved.
+- **Team timelines.** After the results report is mapped, `buildTeamTimelines.ts` reads Step 1's saved output (calendar events with start and end) and Step 4's `time_allocation` (hours by task type, including Unclassified and unbooked). It computes per-team calendar load by half hour and allocation shares, and attaches them to the Report as `timelines`. Code does this, not the AI. Only team totals are kept, and teams under 5 people are left out.
+- **Saving.** After each phase, its outputs and log are passed to `onPhaseComplete`. The screen uploads them to Google Drive or keeps them to download.
+- **Resume.** `checkpoint.ts` saves every AI reply on the device, keyed by a hash of the exact prompt. If the run stops (the app closes, the computer shuts down, or an error occurs), resuming replays the pipeline. Prompts already answered are served from the checkpoint, and only the remaining ones go to the AI. The checkpoint is deleted when the audit finishes or is discarded.
+- **Temporary failures.** A dropped connection or a busy provider pauses the run (`TemporaryError`) and retries. While the device is offline, it waits for the connection to come back. The computer is kept awake during a run (`useRunGuard.ts`, using `expo-keep-awake`).
+
+### 4.2 Starstell engine (no AI)
+
+When the chosen folder contains a normalized company export, the audit runs on the device with no AI. The export is `policy.json`, `employees.csv`, `events.jsonl` or `events.csv`, and optionally `identities.csv`, `licenses.csv` and `catalog.json`.
+
+```mermaid
+flowchart LR
+    F["Normalized export<br/>policy · employees · events<br/>licenses · catalog"] --> ING["ingest.ts<br/>strict validation,<br/>hashed evidence IDs"]
+    ING --> PROC["process.ts<br/>process mining:<br/>queue/wait, rework,<br/>missing artifacts,<br/>handoff concentration"]
+    ING --> LIC["licenses.ts<br/>30-day unused-seat audit"]
+    PROC --> SOL["solutions.ts<br/>six-dimension scoring + veto gates<br/>catalog matching<br/>Monte Carlo 3-year NPV (seeded)"]
+    SOL --> RES["EngineResult"]
+    LIC --> RES
+    RES --> REP["toReport.ts<br/>→ Report (team totals only)"]
+```
+
+---
+
+## 5. The Report: the shared data contract
+
+Every source of results produces the same `Report` object (`src/report/types.ts`): an imported PDF, an AI-mapped report, a full audit, a demo audit, or the engine. Every screen reads that same object. It is the single contract between the backend services and the frontend.
+
+```mermaid
+classDiagram
+    class Report {
+        version: 1
+        fileName
+        importedAt
+        client, title, reportDate
+        executiveSummary
+        decisionRequested
+        estimateBasis?
+        assumptions: LabeledValue[]
+        totals: hoursPerWeek, annualCost, employees
+        notes: string[]
+    }
+    class TeamTimelines {
+        workdays, window
+        minTeamSize, hiddenTeams
+        company calendarLoad[]
+        teams: name, people,
+        calendarLoad[], allocation[]
+    }
+    class Team {
+        id, name
+        headcount
+        employeesAffected
+        hoursLost
+        bottleneckIds[]
+    }
+    class Bottleneck {
+        id, rank, name
+        teamIds[]
+        hoursPerEmployee
+        employees
+        totalHours
+        annualCost
+        impact, rootCauses
+        recommendation
+    }
+    class SolutionOption {
+        letter, name, type
+        vendors
+        upfront and ongoing cost
+        hoursSaved, annualSavings
+        payback, risks
+        recommended
+    }
+    class EngineResult {
+        workflows and metrics
+        decisions and ROI
+        licenses
+        evidence map
+    }
+    class AuditRunInfo {
+        kind: full, demo or engine
+        steps and status
+        files read
+        cited records
+    }
+    Report "1" --> "*" Team
+    Report "1" --> "*" Bottleneck
+    Bottleneck "1" --> "*" SolutionOption
+    Team "*" --> "*" Bottleneck : bottleneckIds / teamIds
+    Report --> "0..1" EngineResult : engine
+    Report --> "0..1" AuditRunInfo : audit
+    Report --> "0..1" TeamTimelines : timelines (full audit)
+```
+
+The `ReportProvider`:
+
+- keeps the current report;
+- saves it on the device;
+- keeps a history of the last 8 reports for the report switcher;
+- keeps a copy of the original or generated PDF for the Report tab's PDF view.
+
+---
+
+## 6. Data flows
+
+### 6.1 Importing a report file
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant RS as Report screen
+    participant IR as importReport
+    participant PDF as PDF reader / Markdown reader
+    participant PR as parseReport
+    participant AI as AI provider
+    participant RC as ReportContext
+    participant ST as Device storage
+
+    U->>RS: Upload report (PDF or .md)
+    RS->>IR: file bytes or text
+    IR->>PDF: extract text, positions, table lines
+    PDF-->>IR: blocks (headings, paragraphs, tables)
+    IR->>PR: parse Starstell report layout
+    alt In the Starstell layout
+        PR-->>IR: Report
+    else Other layout and an API key is saved
+        IR->>AI: report text + JSON schema (one prompt, one retry)
+        AI-->>IR: JSON
+        IR->>IR: reportFromJson → Report
+    end
+    IR->>ST: save original PDF (or one made from the Markdown)
+    IR-->>RS: Report
+    RS->>RC: setReport
+    RC->>ST: save report + history
+```
+
+### 6.2 Full AI audit
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant NA as New audit screen
+    participant G as Google sign-in
+    participant RF as readAuditFiles
+    participant CP as Checkpoint (device)
+    participant PL as runAuditPipeline
+    participant AI as AI provider
+    participant DR as Google Drive
+    participant IR as importReport
+    participant RC as ReportContext
+
+    U->>NA: Choose folder, Start audit
+    NA->>G: request token (only if a Drive folder is set)
+    NA->>RF: read files on device
+    RF-->>NA: records with handles (F3:R12)
+    NA->>CP: create or load checkpoint
+    NA->>PL: run (with a resumable model client)
+    loop Each step, each batch
+        PL->>CP: already answered?
+        alt Saved
+            CP-->>PL: saved reply
+        else New
+            PL->>AI: prompt (phase brief + step instructions + data)
+            AI-->>PL: JSON reply
+            PL->>CP: save reply
+        end
+    end
+    loop After each phase
+        PL->>NA: phase outputs + log
+        NA->>DR: upload to run folder
+    end
+    NA->>NA: write results report (Markdown + PDF)
+    NA->>DR: upload report
+    NA->>IR: map results report
+    IR->>AI: map to Report JSON
+    IR-->>NA: Report + run info (cited records)
+    NA->>NA: buildTeamTimelines(Step 1, Step 4 outputs)
+    NA->>RC: setReport
+    NA->>CP: delete checkpoint
+```
+
+### 6.3 Demo audit
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant DA as Demo screen
+    participant TB as trimToBudget
+    participant AI as AI provider
+    participant IR as importReport
+    participant RC as ReportContext
+
+    U->>DA: Upload sample, optional headcount and team sizes
+    DA->>TB: fit to 120K-token budget (keep most recent data)
+    opt A large file has no recognizable date column
+        TB->>AI: which field is the date? (header + a few rows)
+    end
+    DA->>AI: one prompt (demo_audit.md + data + headcount)
+    AI-->>DA: Markdown report with company-wide estimates
+    DA->>IR: import Markdown
+    IR->>AI: map to Report JSON
+    IR-->>DA: Report (estimateBasis set)
+    DA->>RC: setReport
+    Note over RC: Data pages show the "Estimated" banner
+```
+
+### 6.4 Engine audit (no AI)
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant NA as New audit screen
+    participant EN as Starstell engine
+    participant DR as Google Drive
+    participant RC as ReportContext
+
+    U->>NA: Choose folder containing policy.json and the other export files
+    NA->>EN: findEngineFiles, readEngineFiles, runEngine
+    EN-->>NA: EngineResult
+    NA->>NA: engineResultToReport, write PDF + Markdown
+    NA->>RC: setReport
+    opt Drive folder set
+        NA->>DR: upload report + engine_result.json
+    end
+```
+
+### 6.5 Chat
+
+```mermaid
+sequenceDiagram
+    actor U as User
+    participant CW as Chat card (Dashboard)
+    participant CC as ChatClient
+    participant AI as AI provider
+
+    U->>CW: message
+    CW->>CC: send(text)
+    CC->>AI: system prompt + whole conversation so far
+    AI-->>CC: reply
+    CC-->>CW: reply text (evidence IDs become chips)
+```
+
+The chat client keeps the conversation in memory and starts a new one when the key or model changes. It does not send report data.
+
+---
+
+## 7. External APIs
+
+### 7.1 AI providers
+
+The provider is detected from the API key's prefix (`aiProvider.ts`). Calls go **directly from the device** to the provider, using the user's own key.
+
+| Provider | Key prefix | Endpoint | Client |
+|---|---|---|---|
+| Anthropic | `sk-ant-` | Messages API (`@anthropic-ai/sdk`, `dangerouslyAllowBrowser`) | Audits: streamed, adaptive thinking, up to 128K output tokens. Chat: one request per message. |
+| OpenRouter | `sk-or-` | `https://openrouter.ai/api/v1/chat/completions` | `fetch`, streamed (SSE) |
+| OpenAI | `sk-` | `https://api.openai.com/v1/chat/completions` | `fetch`, streamed |
+| Google Gemini | `AIza`, `AQ.` | `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions` | `fetch`, streamed |
+| xAI | `xai-` | `https://api.x.ai/v1/chat/completions` | `fetch`, streamed |
+| Groq | `gsk_` | `https://api.groq.com/openai/v1/chat/completions` | `fetch`, streamed |
+
+Common behavior (`modelClient.ts`):
+
+- **JSON mode** where supported. If a provider rejects it, the client retries once without it.
+- **Backoff** on 408, 409, 429, 5xx and 529 responses.
+- **Errors in one vocabulary:** stop reasons and errors are normalized to Anthropic's terms, so logs read the same for every provider.
+
+| What is sent | When |
+|---|---|
+| Audit step prompts: phase brief, step instructions, data batch (names replaced by person IDs after Step 1) | Full audit |
+| Demo prompt and sample data; date-column question | Demo audit |
+| Report text plus the JSON schema | Importing a report in another layout; after an audit |
+| Chat messages | Chat |
+
+### 7.2 Google (web only)
+
+| Service | Endpoint | Purpose |
+|---|---|---|
+| Google Identity Services | `https://accounts.google.com/gsi/client` | OAuth token for scope `https://www.googleapis.com/auth/drive.file` (only files the app creates, and folders the user picks) |
+| Google Picker | `https://apis.google.com/js/api.js` | User picks the Drive folder that results go into |
+| Drive API v3 | `POST https://www.googleapis.com/drive/v3/files` | Create a run folder |
+| Drive API v3 upload | `POST https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart` | Upload phase outputs, logs, reports |
+
+The OAuth client ID, API key and project number are set per deployment in `src/audit/googleConfig.ts` (see `GOOGLE_DRIVE_SETUP.md`). They identify the app and are not secrets.
+
+---
+
+## 8. Storage
+
+Nothing is stored on a Starstell server. Everything below lives on the user's device, apart from the results the user chooses to save to Google Drive.
+
+| Data | Web | iOS / Android | Module |
+|---|---|---|---|
+| AI key and model | localStorage `starstell.aiConfig` | Keychain/Keystore (expo-secure-store) | `storage.ts`, `AiConfigContext` |
+| Salesforce connection settings (stored only; no Salesforce calls are made) | localStorage `starstell.salesforceConfig` | Secure store | `SettingsScreen` |
+| Drive results folder link | localStorage `starstell.dataFolder` | Secure store | `DataFolderContext` |
+| Profile (name, role) | localStorage `starstell.profile` | Secure store | `ProfileContext` |
+| Current report | localStorage `starstell.report` | `starstell-report.json` | `reportStore.ts` |
+| Report history (8) | localStorage `starstell.reportHistory` | `starstell-report-history.json` | `reportStore.ts` |
+| Original / generated report PDF | IndexedDB `starstell` → `files` → `report.pdf` | `starstell-report.pdf` | `pdfStore` |
+| Paused-audit checkpoint (AI replies) | IndexedDB `starstell` → `files` → `audit.checkpoint` | `starstell-audit-checkpoint.json` | `checkpointStore` |
+| Dashboard layout | localStorage `starstell.dashboard.v2` | Secure store | `dashboard/cards.ts` |
+| Dashboard card settings | localStorage `starstell.cardSettings` | `starstell-card-settings.json` | `dashboard/cardSettings.ts` |
+| Solution decisions (Approve/Defer) | localStorage `starstell.solutionDecisions.v1` | Secure store | `solutions/useDecisions.ts` |
+| Audit results | Google Drive run folder, or browser downloads | — | `googleDrive.web.ts`, `download.ts` |
+
+Raw uploaded data is **not** kept after a session. A report keeps only the specific records it cites (at most 400, in `AuditRunInfo`), so its evidence links still open after a reload.
+
+---
+
+## 9. Platform-specific connections
+
+Modules with a `.web.ts` / `.web.tsx` twin are swapped in by the bundler for the web build.
+
+| Concern | Web | iOS / Android |
+|---|---|---|
+| Choosing an audit folder | Hidden `<input webkitdirectory>`; drag and drop (`dropFiles.web.ts`) | `Directory.pickDirectoryAsync` (expo-file-system) |
+| Reading files | `fetch(blob:)` | `File.bytes()` |
+| Picking a report file | expo-document-picker | expo-document-picker |
+| Settings storage | localStorage | expo-secure-store |
+| PDF and checkpoint storage | IndexedDB | App documents folder |
+| Showing the original PDF | Browser PDF viewer (`PdfView.web.tsx`) | `PdfView.tsx` |
+| Google Drive | Full support | Not available (calls report that it works on the web) |
+| Downloads | Browser downloads | — |
+| Keep awake during an audit | Screen Wake Lock API (expo-keep-awake) | expo-keep-awake |
+
+---
+
+## 10. Trust boundaries
+
+```mermaid
+flowchart LR
+    subgraph Trusted["User's device (trusted)"]
+        RAW["Raw workplace files<br/>real names, emails"]
+        APP["Starstell app"]
+        KEY["API key"]
+    end
+    subgraph AIP["AI provider (user's own account)"]
+        LLM["Model"]
+    end
+    subgraph GD["User's Google Drive"]
+        RES["Audit results"]
+    end
+
+    RAW --> APP
+    APP -- "Step 1 prompts:<br/>first records of each file,<br/>distinct identifier values" --> LLM
+    APP -- "later prompts:<br/>names replaced by person IDs" --> LLM
+    KEY -- "Authorization header" --> LLM
+    APP -- "outputs (no identity mapping)" --> RES
+```
+
+- **No Starstell backend.** There is no server that receives company data, keys or results.
+- **AI calls.** They go straight from the device to the provider tied to the user's key. The key is stored on the device and sent only in that provider's authorization header.
+- **Identity handling.**
+  - Only Step 1 of the full audit sees real identifiers. Its field-map prompt sees the first 15 records of each file; its identity prompt sees only the distinct identifier values.
+  - Every later prompt uses person IDs.
+  - The engine reports only team-level totals.
+  - Team timelines keep only team totals, and leave out teams under 5 people.
+  - Audit results saved to Drive use person IDs and team names. Step 1's model-written notes, file names and unreadable replies are scrubbed or withheld (see 4.1).
+  - **Exception, engine:** the engine's `borderline_identity_reviews` keep the raw actor value (for example an email), so an admin can confirm uncertain matches. It is in the engine result saved with the report and uploaded as `engine_result.json`.
+- **Drive scope.** `drive.file`: the app can see only files it created and folders the user picked.
+- **Checkpoint.** The resume checkpoint contains AI replies, including Step 1's identity replies. It stays on the device and is deleted when the audit finishes or is discarded.

@@ -37,6 +37,7 @@ import { downloadMarkdown, markdownFiles, rememberReportPdf, reportBaseName } fr
 import { reportToMarkdown } from '../report/reportMarkdown';
 import { importReport } from '../report/importReport';
 import { ReportParseError } from '../report/parseReport';
+import { buildTeamTimelines, stepOutput } from '../timelines/buildTeamTimelines';
 import {
   type AuditCheckpoint,
   clearCheckpoint,
@@ -341,6 +342,10 @@ export function NewAuditScreen({
             data: readData,
             citedIn: [markdown, ...run.phases.flatMap((p) => p.files.map((f) => (typeof f.content === 'string' ? f.content : '')))],
           });
+          // Team timelines, from Step 1's calendar layer and Step 4's hours by task type.
+          const phaseFiles = run.phases.flatMap((p) => p.files);
+          const timelines = buildTeamTimelines(stepOutput(phaseFiles, 1), stepOutput(phaseFiles, 4));
+          if (timelines) imported.report.timelines = timelines;
           setReport(imported.report);
           run.loadedReport = `Loaded into the Report tab: ${imported.report.bottlenecks.length} bottlenecks across ${imported.report.teams.length} teams.`;
         }

@@ -96,6 +96,51 @@ export interface Report {
   engine?: EngineResult;
   /** Set when the report came from an audit run in this app (full, demo or engine). */
   audit?: AuditRunInfo;
+  /** Team-level time use from a full audit (Steps 1 and 4), for the Timelines tab. */
+  timelines?: TeamTimelines;
+}
+
+/** One task type's share of a team's time (Step 4's hours by task type). */
+export interface AllocationShare {
+  /** Step 3 task category, or "unclassified" / "unbooked". */
+  category: string;
+  hours: number;
+  /** Share of the team's capacity (or of its logged hours, see TeamTimelines.shareOf), 0–1. */
+  share: number;
+}
+
+/** One team's time use. People are only ever counted, never listed. */
+export interface TeamTimeline {
+  /** The team's name as written in the data. */
+  name: string;
+  people: number;
+  /** Share of the team with a calendar event in each time slot (0–1), averaged over the workdays covered. */
+  calendarLoad?: number[];
+  allocation?: AllocationShare[];
+  /** Step 4 flagged the allocation as low confidence (unclassified hours over 20%). */
+  lowConfidence?: boolean;
+}
+
+/**
+ * Team-level time use computed after a full audit: how each team's hours split
+ * by task type (Step 4) and when in the day its calendar is busy (Step 1's
+ * scheduled layer). Teams smaller than `minTeamSize` are left out.
+ */
+export interface TeamTimelines {
+  /** The time-of-day slots: minutes after midnight, and the slot length. */
+  dayStart: number;
+  dayEnd: number;
+  slotMinutes: number;
+  /** Weekdays the calendar data covers. */
+  workdays: number;
+  window?: { from: string; to: string };
+  minTeamSize: number;
+  /** Teams left out for being smaller than minTeamSize. */
+  hiddenTeams: number;
+  /** "capacity" when Step 4 gave shares of capacity, "logged" when only hours were available. */
+  shareOf: 'capacity' | 'logged';
+  company?: { people: number; calendarLoad?: number[] };
+  teams: TeamTimeline[];
 }
 
 /** A saved file record an audit's report cites (e.g. "F3:R12"). */

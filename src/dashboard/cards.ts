@@ -34,8 +34,6 @@ export type CardId =
   | 'reportInfo'
   | 'chat'
   | 'employeeTeam'
-  | 'employeeGroup'
-  | 'employeeOne'
   | 'notes'
   | 'netValue'
   | 'shelfware'
@@ -50,7 +48,7 @@ export type CardCategory = 'numbers' | 'charts' | 'employees' | 'other';
 export const CATEGORY_TITLES: Record<CardCategory, string> = {
   numbers: 'Numbers',
   charts: 'Charts & lists',
-  employees: 'Employee data',
+  employees: 'Team data',
   other: 'Other',
 };
 
@@ -97,9 +95,8 @@ export const CARDS: CardDef[] = [
   { id: 'quickWins', title: 'Quick wins', description: 'Bottlenecks that are easiest to fix', size: '2x2' },
   { id: 'reportInfo', title: 'Report', description: 'Client, date and who prepared it', size: '2x1' },
   { id: 'chat', title: 'Ask Starstell', description: 'Chat with the Starstell assistant', size: '4x4' },
-  { id: 'employeeTeam', title: 'Team', description: "One team's timelines, deals, contributions or bottlenecks", size: '4x2', category: 'employees', repeatable: true },
-  { id: 'employeeGroup', title: 'Mini team', description: 'Pick specific employees and see their data together', size: '4x2', category: 'employees', repeatable: true },
-  { id: 'employeeOne', title: 'One employee', description: "A single person's timelines, deals, contributions or bottlenecks", size: '2x2', category: 'employees', repeatable: true },
+  // Id kept from the earlier Employee data cards so saved dashboards keep their Team cards.
+  { id: 'employeeTeam', title: 'Team', description: "One team's hours lost, people affected, bottlenecks and where its hours go", size: '4x2', category: 'employees', repeatable: true },
   { id: 'notes', title: 'Notes', description: 'A text box for your own notes, in any size', size: '2x2', category: 'other', repeatable: true, resizable: true },
 ];
 
@@ -107,7 +104,7 @@ export const CARD_BY_ID = Object.fromEntries(CARDS.map((c) => [c.id, c])) as Rec
 
 /**
  * An entry in the saved layout. Single cards use their CardId; repeatable cards
- * add a suffix ("employeeOne#k3f9") so each copy is unique.
+ * add a suffix ("employeeTeam#k3f9") so each copy is unique.
  */
 export type LayoutKey = string;
 

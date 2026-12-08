@@ -13,8 +13,7 @@ import { feasibilityLevel } from '../report/filters';
 import { costByTeam, planSummary, sumOf } from '../report/solutions';
 import type { Bottleneck, Report } from '../report/types';
 import { CARD_BY_ID, cardIdOf, type CardId, type LayoutKey } from './cards';
-import { EMPLOYEE_SCOPE } from './employeeCardConfig';
-import { EmployeeCard } from './EmployeeCard';
+import { TeamCard } from './TeamCard';
 import { NotesCard } from './NotesCard';
 import { Frame, Kpi, Muted } from './CardFrame';
 import { OVERVIEW_CARDS, OverviewCard } from './OverviewCards';
@@ -70,8 +69,7 @@ function Pill({ text }: { text: string }) {
 
 export function DashboardCard({ id: layoutKey, onNavigate }: { id: LayoutKey; onNavigate: (tab: TabName) => void }) {
   const id = cardIdOf(layoutKey);
-  const scope = EMPLOYEE_SCOPE[id];
-  if (scope) return <EmployeeCard cardKey={layoutKey} scope={scope} />;
+  if (id === 'employeeTeam') return <TeamCard cardKey={layoutKey} />;
   if (id === 'notes') return <NotesCard cardKey={layoutKey} />;
   return <ReportCard id={id} onNavigate={onNavigate} />;
 }
@@ -371,7 +369,7 @@ function ReportCard({ id, onNavigate }: { id: CardId; onNavigate: (tab: TabName)
         </Frame>
       );
     default:
-      // Employee data cards are drawn by EmployeeCard.
+      // The Team card is drawn by TeamCard.
       return null;
   }
 }

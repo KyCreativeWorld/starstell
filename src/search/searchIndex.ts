@@ -11,7 +11,6 @@ import { formatCount, formatHours, formatMoney } from '../report/format';
 import { costByTeam, planSummary, solutionKey, sumOf } from '../report/solutions';
 import type { Report } from '../report/types';
 import type { AuditPage } from '../audit/auditPages';
-import { EMP_TEAMS, EMPLOYEES } from '../employees/sampleData';
 
 /** Where a search result takes you. */
 export interface SearchTarget {
@@ -46,7 +45,7 @@ const PAGES: SearchResult[] = [
   { key: 'p-report', kind: 'Page', label: 'Report', detail: 'Constellation, line-up and PDF', keywords: 'teams pdf constellation', target: { tab: 'report' } },
   { key: 'p-bottlenecks', kind: 'Page', label: 'Bottlenecks', detail: 'Every bottleneck at a glance', keywords: 'problems issues annual cost hours lost', target: { tab: 'bottlenecks' } },
   { key: 'p-skills', kind: 'Page', label: 'Skills', detail: 'Team skills and reskilling', keywords: 'people staff team training reskilling', target: { tab: 'skills' } },
-  { key: 'p-timelines', kind: 'Page', label: 'Timelines', detail: 'Average workday by team', keywords: 'workday schedule meetings', target: { tab: 'timelines' } },
+  { key: 'p-timelines', kind: 'Page', label: 'Timelines', detail: 'Meeting times and hours by team', keywords: 'workday schedule meetings', target: { tab: 'timelines' } },
   { key: 'p-solutions', kind: 'Page', label: 'Solutions', detail: 'Charts and every solution option', keywords: 'fixes options vendors tools savings payback upfront', target: { tab: 'solutions' } },
   { key: 'p-audit', kind: 'Page', label: 'New audit', detail: 'Run a full or demo audit', keywords: 'audit demo start', target: { tab: 'audit', auditPage: 'new' } },
   { key: 'p-audit-history', kind: 'Page', label: 'Audit history', detail: 'Past audits and their results', keywords: 'audit runs', target: { tab: 'audit', auditPage: 'history' } },
@@ -58,19 +57,16 @@ const PAGES: SearchResult[] = [
   { key: 'p-profile', kind: 'Setting', label: 'Profile', detail: 'Your name and role', target: { tab: 'settings' } },
 ];
 
-/** Sample team timelines: always available, with or without a report. */
-function teamTimelineItems(): SearchResult[] {
-  return EMP_TEAMS.map((t) => {
-    const members = EMPLOYEES.filter((e) => e.teamId === t.id);
-    return {
-      key: `et-${t.id}`,
-      kind: 'Team',
-      label: t.name,
-      detail: join(`${members.length} people`, 'Workday timelines'),
-      keywords: 'team timelines workday',
-      target: { tab: 'timelines' },
-    };
-  });
+/** The report's team timelines (after a full audit). */
+function teamTimelineItems(report: Report): SearchResult[] {
+  return (report.timelines?.teams ?? []).map((t) => ({
+    key: `tl-${t.name}`,
+    kind: 'Team',
+    label: t.name,
+    detail: join(`${t.people} people`, 'Timelines'),
+    keywords: 'team timelines workday meetings hours',
+    target: { tab: 'timelines' },
+  }));
 }
 
 /** Headline numbers from the report, each pointing at the screen that shows it. */
@@ -144,7 +140,7 @@ function metricItems(report: Report): SearchResult[] {
 }
 
 export function buildIndex(report: Report | null): SearchResult[] {
-  if (!report) return [...PAGES, ...teamTimelineItems()];
+  if (!report) return PAGES;
 
   const items: SearchResult[] = metricItems(report);
   const teamCost = new Map(costByTeam(report).map((t) => [t.id, t.value]));
@@ -199,7 +195,7 @@ export function buildIndex(report: Report | null): SearchResult[] {
       });
     }
   }
-  return [...items, ...PAGES, ...teamTimelineItems()];
+  return [...items, ...PAGES, ...teamTimelineItems(report)];
 }
 
 // ---- matching ----

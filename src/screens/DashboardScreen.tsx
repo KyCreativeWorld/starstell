@@ -41,7 +41,7 @@ import {
   useAllCardSettings,
 } from '../dashboard/cardSettings';
 import { placeCards } from '../dashboard/gridLayout';
-import type { EmployeeCardConfig } from '../dashboard/employeeCardConfig';
+import type { TeamCardConfig } from '../dashboard/TeamCard';
 import { DashboardCard } from '../dashboard/DashboardCards';
 import { AddCardSheet } from '../dashboard/AddCardSheet';
 
@@ -185,7 +185,7 @@ export function DashboardScreen({ onNavigate, onFullAudit }: { onNavigate: (tab:
     const next = CARD_SIZES[(CARD_SIZES.indexOf(cur) + 1) % CARD_SIZES.length];
     updateCardSettings(key, { size: next });
   };
-  const add = (id: CardId, settings?: EmployeeCardConfig) => {
+  const add = (id: CardId, settings?: TeamCardConfig) => {
     const key = newLayoutKey(id);
     // Save the card's choices before it appears, so it never shows a default selection.
     if (settings) updateCardSettings(key, { ...settings });
