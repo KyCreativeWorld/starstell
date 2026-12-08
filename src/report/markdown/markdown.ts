@@ -3,6 +3,7 @@
  * (components/Markdown), the PDF writer (report/pdf/writePdf) and the Report
  * tab's .md import. Handles headings, paragraphs, bullet and numbered lists,
  * pipe tables, block quotes, rules, and inline **bold**, *italic* and `code`.
+ * A `<!-- pagebreak -->` line starts a new page in the PDF; elsewhere it is hidden.
  */
 import type { Block as ReportBlock } from '../pdf/pdfStructure';
 
@@ -12,7 +13,8 @@ export type MdBlock =
   | { kind: 'list'; ordered: boolean; items: { text: string; depth: number; marker: string }[] }
   | { kind: 'table'; header: string[]; rows: string[][] }
   | { kind: 'quote'; text: string }
-  | { kind: 'rule' };
+  | { kind: 'rule' }
+  | { kind: 'pagebreak' };
 
 const splitRow = (line: string) =>
   line
@@ -33,6 +35,11 @@ export function parseMarkdown(src: string): MdBlock[] {
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim() || /^\s*```/.test(line) || /^\s*<\/?(details|summary)\b/i.test(line)) {
+      i++;
+      continue;
+    }
+    if (/^\s*<!--\s*pagebreak\s*-->\s*$/i.test(line)) {
+      blocks.push({ kind: 'pagebreak' });
       i++;
       continue;
     }

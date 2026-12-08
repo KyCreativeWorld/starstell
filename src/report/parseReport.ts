@@ -268,9 +268,9 @@ export function parseBlocks(blocks: Block[], fileName: string): Report {
   let decisionRequested: string | undefined;
   let inExec = false;
   for (const b of blocks) {
-    if (b.kind === 'heading' && b.level <= 2) inExec = /executive summary/i.test(b.text);
+    if (b.kind === 'heading' && b.level <= 2) inExec = /executive summary|the bottom line/i.test(b.text);
     else if (inExec && b.kind === 'para' && !isGuidance(b.text)) {
-      const d = /^decision requested\s*:\s*(.*)$/i.exec(b.text);
+      const d = /^decision (?:requested|needed)\s*:\s*(.*)$/i.exec(b.text);
       if (d) decisionRequested = value(d[1]) ?? decisionRequested;
       else if (!executiveSummary && !b.list && !isPlaceholder(b.text) && !/\[[^\]]*\]/.test(b.text)) {
         executiveSummary = b.text;

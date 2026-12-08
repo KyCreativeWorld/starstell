@@ -57,6 +57,8 @@ export function Markdown({ source }: { source: string }) {
                 <Text style={[styles.body, { color: c.mutedText }]}>{inline(b.text)}</Text>
               </View>
             );
+          case 'pagebreak':
+            return null;
           case 'rule':
             return <View key={i} style={[styles.rule, { backgroundColor: c.inputBorder }]} />;
           case 'list':

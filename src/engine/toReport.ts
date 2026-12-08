@@ -177,8 +177,8 @@ export function engineResultToReport(result: EngineResult, fileName: string): Re
   const asks = [
     count('RECOMMENDED_AI_PILOT') ? `approve ${plural(count('RECOMMENDED_AI_PILOT'), 'AI pilot', 'AI pilots')}` : undefined,
     count('RECOMMENDED_PROCESS_FIX') ? `fund ${plural(count('RECOMMENDED_PROCESS_FIX'), 'process fix', 'process fixes')}` : undefined,
-    count('FIX_HANDOFF_BEFORE_AI') ? `fix ${plural(count('FIX_HANDOFF_BEFORE_AI'), 'handoff', 'handoffs')} before any AI spend` : undefined,
-    count('VETOED_REDESIGN_FIRST') ? `redesign ${plural(count('VETOED_REDESIGN_FIRST'), 'workflow', 'workflows')} that failed the AI veto gates` : undefined,
+    count('FIX_HANDOFF_BEFORE_AI') ? `fix ${plural(count('FIX_HANDOFF_BEFORE_AI'), 'hand-off between teams', 'hand-offs between teams')} before any AI spend` : undefined,
+    count('VETOED_REDESIGN_FIRST') ? `redesign ${plural(count('VETOED_REDESIGN_FIRST'), 'process', 'processes')} that are not ready for AI` : undefined,
   ].filter(Boolean);
   const flagged = result.actions.filter((a) => result.workflows[a.workflow].findings.length).length;
   const s = result.scope;
@@ -215,9 +215,9 @@ export function engineResultToReport(result: EngineResult, fileName: string): Re
     preparedBy: 'Starstell engine (on-device)',
     engagementPeriod: `${s.observation_start.slice(0, 10)} to ${s.observation_end.slice(0, 10)} · ${s.observed_workdays} workdays observed`,
     executiveSummary:
-      `Starstell measured ${plural(result.actions.length, 'workflow', 'workflows')} from ${s.valid_events.toLocaleString('en-US')} events across ` +
-      `${plural(s.employees, 'employee', 'employees')}. ${plural(flagged, 'workflow shows', 'workflows show')} measurable bottlenecks. ` +
-      `Together they cost about ${money(totalCost)} a year in labor (${Math.round(totalHours * 10) / 10} h a week).`,
+      `Starstell reviewed ${s.valid_events.toLocaleString('en-US')} work records from ${plural(s.employees, 'employee', 'employees')}. ` +
+      `${flagged} of ${plural(result.actions.length, 'work process is', 'work processes are')} slower or more repetitive than they need to be. ` +
+      `Together they cost about ${money(totalCost)} a year in staff time (${Math.round(totalHours)} hours a week).`,
     decisionRequested: asks.length ? `${asks.join('; ')}.`.replace(/^./, (c) => c.toUpperCase()) : undefined,
     assumptions: [
       { label: 'Wage burden (benefits and overhead on pay)', value: `${s.wage_burden}×` },

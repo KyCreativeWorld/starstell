@@ -320,6 +320,9 @@ function layoutMarkdown(md: string): string[][] {
         L.y += 6;
         break;
       }
+      case 'pagebreak':
+        if (L.y > MARGIN_TOP) L.newPage();
+        break;
       case 'rule':
         L.ensure(12);
         L.y += 5;

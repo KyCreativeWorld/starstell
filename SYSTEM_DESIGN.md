@@ -206,7 +206,7 @@ These modules act as the backend. They have no UI of their own; screens call the
 | **Full AI audit** | `audit/readAuditFiles.ts`, `audit/pipeline/runPipeline.ts`, `steps.ts`, `modelClient.ts`, `checkpoint.ts`, `audit/resultsReport.ts` | Folder of workplace data → step outputs (JSON), results report → `Report` | Yes, many prompts |
 | **Demo audit** | `audit/demo/runDemo.ts`, `trimToBudget.ts`, `dates.ts` | Small data sample → Markdown report with company-wide estimates → `Report` | Yes, one main prompt |
 | **Starstell engine** | `engine/detect.ts`, `ingest.ts`, `process.ts`, `solutions.ts`, `licenses.ts`, `stats.ts`, `runEngine.ts`, `toReport.ts` | Normalized company export → computed metrics, ROI, decisions → `Report` | No |
-| **Report export** | `report/reportMarkdown.ts`, `report/pdf/writePdf.ts`, `report/exportReport.ts`, `audit/download.ts` | `Report` → PDF or Markdown that can be re-imported | No |
+| **Report export** | `report/reportMarkdown.ts`, `report/pdf/writePdf.ts`, `report/exportReport.ts`, `audit/download.ts` | `Report` → PDF or Markdown: a one-page CFO brief, the issues in plain language, then an appendix of full tables that lets the file be re-imported | No |
 | **Evidence** | `evidence/EvidenceContext.tsx`, `audit/runInfo.ts`, `audit/reportCitations.ts` | Evidence IDs (`E-…`, `F3:R12`) → source records | No |
 | **Chat** | `chatClient.ts`, `components/ChatWindow.tsx` | User messages → assistant replies | Yes |
 | **Self-checks** | `audit/selfChecks.ts` | Fixed sample inputs → pass/fail for readers and writers | No |
