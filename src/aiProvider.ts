@@ -23,8 +23,8 @@ const ANTHROPIC: ProviderInfo = {
 const GOOGLE: ProviderInfo = {
   id: 'google',
   label: 'Google Gemini',
-  modelHint: 'Default: gemini-flash-latest',
-  defaultModel: 'gemini-flash-latest',
+  modelHint: 'Default: hydrogen',
+  defaultModel: 'hydrogen',
   endpoint: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',
 };
 

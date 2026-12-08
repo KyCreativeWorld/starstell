@@ -22,6 +22,8 @@ interface ReportContextValue {
   history: HistoryEntry[];
   /** Makes an earlier report the current one again. */
   switchReport: (id: string) => Promise<void>;
+  /** Deletes one audit from the history; if it is the loaded one, the report is cleared too. */
+  removeReport: (id: string) => void;
 }
 
 const ReportContext = createContext<ReportContextValue | null>(null);
@@ -73,6 +75,17 @@ export function ReportProvider({ children }: { children: React.ReactNode }) {
         }
         setReportState(null);
         clearSavedReport();
+      },
+      removeReport: (id) => {
+        if (report && reportId(report) === id) {
+          setReportState(null);
+          clearSavedReport();
+        }
+        setHistory((h) => {
+          const next = h.filter((e) => e.id !== id);
+          saveHistory(next);
+          return next;
+        });
       },
       switchReport: async (id) => {
         const entry = history.find((e) => e.id === id);

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
 import { fonts } from '../../theme/themes';
@@ -29,7 +29,8 @@ export function AuditHistoryPage({ onStartAudit, onOpenReport }: { onStartAudit:
   const { theme } = useTheme();
   const c = theme.colors;
   const toast = useToast();
-  const { report, history, switchReport } = useReport();
+  const { report, history, switchReport, removeReport } = useReport();
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   const currentId = report ? reportId(report) : null;
 
   return (
@@ -74,19 +75,46 @@ export function AuditHistoryPage({ onStartAudit, onOpenReport }: { onStartAudit:
                       .join(' · ')}
                   </Text>
                 </View>
-                {current ? (
-                  <GlassButton label="Open report" size="sm" variant="ghost" onPress={onOpenReport} />
-                ) : (
-                  <GlassButton
-                    label="Load"
-                    size="sm"
-                    onPress={async () => {
-                      await switchReport(e.id);
-                      toast(`Loaded ${e.label}`);
-                    }}
-                    accessibilityLabel={`Load ${e.label}`}
-                  />
-                )}
+                <View style={styles.actions}>
+                  {confirmId === e.id ? (
+                    <>
+                      <GlassButton
+                        label="Confirm remove"
+                        size="sm"
+                        onPress={() => {
+                          removeReport(e.id);
+                          setConfirmId(null);
+                          toast(`Removed ${e.label}`);
+                        }}
+                        accessibilityLabel={`Confirm removing ${e.label}`}
+                      />
+                      <GlassButton label="Cancel" size="sm" variant="ghost" onPress={() => setConfirmId(null)} />
+                    </>
+                  ) : (
+                    <>
+                      {current ? (
+                        <GlassButton label="Open report" size="sm" variant="ghost" onPress={onOpenReport} />
+                      ) : (
+                        <GlassButton
+                          label="Load"
+                          size="sm"
+                          onPress={async () => {
+                            await switchReport(e.id);
+                            toast(`Loaded ${e.label}`);
+                          }}
+                          accessibilityLabel={`Load ${e.label}`}
+                        />
+                      )}
+                      <GlassButton
+                        label="Remove"
+                        size="sm"
+                        variant="ghost"
+                        onPress={() => setConfirmId(e.id)}
+                        accessibilityLabel={`Remove ${e.label}`}
+                      />
+                    </>
+                  )}
+                </View>
               </GlassCard>
             );
           })}
@@ -100,6 +128,7 @@ export function AuditHistoryPage({ onStartAudit, onOpenReport }: { onStartAudit:
 const styles = StyleSheet.create({
   list: { gap: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 16 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   main: { flex: 1, gap: 4, minWidth: 0 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 2 },
   title: { fontFamily: fonts.body, fontSize: 16, fontWeight: '700' },

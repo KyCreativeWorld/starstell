@@ -1101,11 +1101,14 @@ function makeWordScrubber(people: Person[]): (text: string) => string {
   const list = [...words]
     .sort((a, b) => b.length - a.length)
     .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  // No lookbehind (unsupported on older Safari/iOS): capture the preceding
+  // boundary character instead and put it back. The trailing lookahead doesn't
+  // consume, so back-to-back words separated by one character still match.
   const re = new RegExp(
-    `(?<![\\p{L}\\p{N}])(?:${list.join("|")})(?![\\p{L}\\p{N}])`,
+    `(^|[^\\p{L}\\p{N}])(?:${list.join("|")})(?![\\p{L}\\p{N}])`,
     "giu",
   );
-  return (text) => whole(text).replace(re, "[name]");
+  return (text) => whole(text).replace(re, "$1[name]");
 }
 
 /**
