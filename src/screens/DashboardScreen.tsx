@@ -84,6 +84,19 @@ export function DashboardScreen({ onNavigate, onFullAudit }: { onNavigate: (tab:
   const { layout, setLayout } = useDashboardLayout();
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
+  // "Return to default" asks for a second tap, since it drops the user's cards and their settings.
+  const [confirmReset, setConfirmReset] = useState(false);
+  useEffect(() => {
+    if (!confirmReset) return;
+    const t = setTimeout(() => setConfirmReset(false), 4000);
+    return () => clearTimeout(t);
+  }, [confirmReset]);
+  const resetToDefault = () => {
+    setLayout(DEFAULT_LAYOUT);
+    clearCardSettings();
+    setAdding(false);
+    setConfirmReset(false);
+  };
   const [dragging, setDragging] = useState<{ id: LayoutKey; start: LayoutRectangle } | null>(null);
   const draggingId = dragging?.id ?? null;
   // While dragging, the order changes live; it's saved when the card is dropped.
@@ -219,6 +232,17 @@ export function DashboardScreen({ onNavigate, onFullAudit }: { onNavigate: (tab:
           subtitle={editing ? 'Hold and drag a card to move it. Tap − to remove it.' : subtitle}
           actions={
             <>
+              {editing ? (
+                <GlassButton
+                  label={confirmReset ? 'Tap again to reset' : 'Return to default'}
+                  size="sm"
+                  variant="ghost"
+                  onPress={() => (confirmReset ? resetToDefault() : setConfirmReset(true))}
+                  accessibilityLabel={
+                    confirmReset ? 'Confirm: return the dashboard to its default cards' : 'Return the dashboard to its default cards'
+                  }
+                />
+              ) : null}
               {editing ? <GlassButton label="+ Add card" size="sm" variant="ghost" onPress={() => setAdding(true)} /> : null}
               <GlassButton
                 label={editing ? 'Done' : 'Edit dashboard'}
@@ -227,6 +251,7 @@ export function DashboardScreen({ onNavigate, onFullAudit }: { onNavigate: (tab:
                 onPress={() => {
                   setEditing((e) => !e);
                   setAdding(false);
+                  setConfirmReset(false);
                 }}
               />
             </>
@@ -307,11 +332,7 @@ export function DashboardScreen({ onNavigate, onFullAudit }: { onNavigate: (tab:
         visible={adding}
         layout={layout}
         onAdd={add}
-        onReset={() => {
-          setLayout(DEFAULT_LAYOUT);
-          clearCardSettings();
-          setAdding(false);
-        }}
+        onReset={resetToDefault}
         onClose={() => setAdding(false)}
       />
     </KeyboardAvoidingView>

@@ -156,6 +156,8 @@ export interface CitedRecord {
 export interface AuditRunInfo {
   kind: 'full' | 'demo' | 'engine';
   name: string;
+  /** Run with the "Simplified report" setting: the AI checked its writing for a non-expert reader. */
+  simplified?: boolean;
   startedAt: string;
   finishedAt: string;
   model?: string;

@@ -33,6 +33,8 @@ export interface AuditCheckpoint {
   folderName: string;
   fileCount: number;
   fingerprint: string;
+  /** The "Simplified report" setting the audit started with; a resumed audit keeps it. */
+  simplified?: boolean;
   /** Where the run was, e.g. "Phase 2 · Step 4". */
   lastStep?: string;
   /** Why it stopped, when it stopped on an error. */
@@ -79,6 +81,7 @@ export function newCheckpoint(o: {
   client: ModelClient;
   folderName: string;
   files: AuditFile[];
+  simplified?: boolean;
 }): AuditCheckpoint {
   return {
     version: 1,
@@ -91,6 +94,7 @@ export function newCheckpoint(o: {
     folderName: o.folderName,
     fileCount: o.files.length,
     fingerprint: folderFingerprint(o.files),
+    simplified: o.simplified || undefined,
     replies: {},
     savedToDrive: [],
   };

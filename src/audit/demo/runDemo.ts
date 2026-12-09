@@ -7,6 +7,7 @@
 import { DEMO_PROMPT } from '../generated/auditMaterials';
 import { fileBlock, type ReadResult } from '../readAuditFiles';
 import { AuditRunError, estimateTokens, type ModelClient } from '../pipeline/modelClient';
+import { type ReadabilityStats, SIMPLE_READER, simplifyMarkdown } from '../simplify';
 import { type AskDateColumn, type FitResult, fitToBudget, type TrimSummary } from './trimToBudget';
 
 /** Most data the demo sends in its single prompt. A demo sample (a few people over a week or less) is far smaller. */
@@ -23,6 +24,8 @@ export interface DemoResult {
   model: string;
   /** Seconds from sending the data to the finished reply. */
   seconds: number;
+  /** With the Simplified report setting: what the readability check changed. */
+  readability?: ReadabilityStats;
 }
 
 /** Output rules the app needs on top of the demo prompt, so the reply renders on screen. */
@@ -125,6 +128,7 @@ export async function runDemoAudit({
   headcount,
   signal,
   onProgress,
+  simplified = false,
 }: {
   client: ModelClient;
   auditName: string;
@@ -135,6 +139,8 @@ export async function runDemoAudit({
   headcount?: DemoHeadcount;
   signal?: AbortSignal;
   onProgress?: (message: string) => void;
+  /** Write for a non-expert, then have the AI check the report's writing (see simplify.ts). */
+  simplified?: boolean;
 }): Promise<DemoResult> {
   if (!DEMO_PROMPT) throw new AuditRunError('The demo prompt (audit_process/demo_audit.md) is missing from this build.');
   const usable = data.files.filter((f) => f.records.length);
@@ -181,7 +187,9 @@ export async function runDemoAudit({
   const started = Date.now();
   onProgress?.(`Auditing with ${client.provider.label}…`);
   const reply = await client.call({
-    system: `${DEMO_PROMPT}\n\n${OUTPUT_RULES}`,
+    system: simplified
+      ? `${DEMO_PROMPT}\n\n## Simplified report (this overrides the tone above)\n${SIMPLE_READER}\n\n${OUTPUT_RULES}`
+      : `${DEMO_PROMPT}\n\n${OUTPUT_RULES}`,
     blocks,
     // The demo's report is Markdown, not JSON.
     format: 'text',
@@ -197,5 +205,16 @@ export async function runDemoAudit({
   }
   const blocked = markdown.startsWith(BLOCKED_MARK);
   if (blocked) markdown = `# The demo can't run on this data\n\n${markdown.slice(BLOCKED_MARK.length).trim()}`;
-  return { markdown, blocked, model: reply.model, seconds: Math.round((Date.now() - started) / 1000) };
+  let readability: ReadabilityStats | undefined;
+  if (simplified && !blocked) {
+    // The AI checks its own report. A failed check keeps the report as written.
+    try {
+      const checked = await simplifyMarkdown(client, markdown, { scope: 'The demo report', label: 'Checking the report', signal, onProgress });
+      markdown = checked.markdown;
+      readability = checked.stats;
+    } catch (e) {
+      if (signal?.aborted) throw e;
+    }
+  }
+  return { markdown, blocked, model: reply.model, seconds: Math.round((Date.now() - started) / 1000), readability };
 }

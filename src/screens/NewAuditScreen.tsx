@@ -25,6 +25,9 @@ import { createDriveFolder, DriveError, driveAvailable, getDriveToken, preloadDr
 import type { DriveFile, DriveFolder } from '../audit/googleDrive.types';
 import { driveFolderId, googleDriveConfigured } from '../audit/googleConfig';
 import { useAiConfig } from '../settings/AiConfigContext';
+import { useSimplifiedReport } from '../settings/simplifiedReport';
+import { SimplifiedToggle } from '../audit/ui/SimplifiedToggle';
+import { describeStats, type ReadabilityStats, simplifyReport } from '../audit/simplify';
 import { useDataFolder } from '../settings/DataFolderContext';
 import { useReport } from '../report/ReportContext';
 import type { TabName } from '../components/Sidebar';
@@ -71,6 +74,8 @@ interface Finished {
   error?: string;
   /** Set when the audit's report was loaded into the Report tab. */
   loadedReport?: string;
+  /** With the Simplified report setting: what the readability checks changed. */
+  readability?: string;
   /** True for a run of the on-device engine. */
   engine?: boolean;
   /** Why the report wasn't loaded into the Report tab, if it wasn't. */
@@ -112,6 +117,7 @@ export function NewAuditScreen({
   const [waiting, setWaiting] = useState<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const { savedAi } = useAiConfig();
+  const [simplifiedSetting] = useSimplifiedReport();
   const { folderUrl } = useDataFolder();
   const { setReport } = useReport();
   const toast = useToast();
@@ -185,6 +191,9 @@ export function NewAuditScreen({
       return;
     }
     if (!folder) return;
+    // A resumed audit keeps the setting it started with.
+    const simplified = resume ? !!resume.simplified : simplifiedSetting;
+    const readability: ReadabilityStats[] = [];
     if (engineFiles && !resume) {
       await runEngineAudit(auditName);
       return;
@@ -213,7 +222,7 @@ export function NewAuditScreen({
     // A new audit replaces any paused one.
     const cp: AuditCheckpoint = resume
       ? { ...resume, stoppedBecause: undefined }
-      : newCheckpoint({ auditName, startedAt, client, folderName: folder.name, files: folder.files });
+      : newCheckpoint({ auditName, startedAt, client, folderName: folder.name, files: folder.files, simplified });
     let checkpointSaved = true;
     const persist = async () => {
       checkpointSaved = (await saveCheckpoint(cp)) && checkpointSaved;
@@ -272,6 +281,7 @@ export function NewAuditScreen({
 
       const result = await runAuditPipeline({
         client: aiClient,
+        simplified,
         auditName,
         data,
         signal: controller.signal,
@@ -283,6 +293,7 @@ export function NewAuditScreen({
         onPhaseComplete: (phase, files) => savePhase(phase, files),
       });
       run.steps = result.steps;
+      readability.push(...result.readability);
     } catch (e) {
       if (!controller.signal.aborted) {
         run.error =
@@ -333,6 +344,14 @@ export function NewAuditScreen({
             { client, onProgress: (message) => setProgress({ message }) },
           );
           // Saved with the report: the run's steps, and the file records it cites (for Evidence and Evaluation).
+          // Simplified report: one more check, of the report's own text, after the AI mapped it.
+          if (simplified) {
+            const checked = await simplifyReport(client, imported.report, {
+              onProgress: (message) => setProgress({ message }),
+            });
+            imported.report = checked.value;
+            readability.push(checked.stats);
+          }
           imported.report.audit = buildRunInfo({
             kind: 'full',
             name: auditName,
@@ -346,6 +365,7 @@ export function NewAuditScreen({
           const phaseFiles = run.phases.flatMap((p) => p.files);
           const timelines = buildTeamTimelines(stepOutput(phaseFiles, 1), stepOutput(phaseFiles, 4));
           if (timelines) imported.report.timelines = timelines;
+          if (simplified) imported.report.audit.simplified = true;
           setReport(imported.report);
           run.loadedReport = `Loaded into the Report tab: ${imported.report.bottlenecks.length} bottlenecks across ${imported.report.teams.length} teams.`;
         }
@@ -368,6 +388,7 @@ export function NewAuditScreen({
       await clearCheckpoint();
       setPaused(null);
     }
+    run.readability = describeStats(readability);
     setFinished({ ...run });
     toast(run.error ? 'Audit stopped · progress saved' : run.loadedReport ? 'Audit finished · report loaded' : 'Audit finished');
   };
@@ -508,6 +529,10 @@ export function NewAuditScreen({
         }}
         placeholder="e.g. Q3 operations review"
         autoCapitalize="sentences"
+      />
+      <SimplifiedToggle
+        disabled={!!engineFiles || running}
+        note={engineFiles ? 'Not used for Starstell engine data: that audit runs on this device without AI.' : undefined}
       />
     </StepCard>
   );
@@ -758,6 +783,9 @@ export function NewAuditScreen({
             <View style={styles.notes}>
               {finished.loadedReport ? (
                 <Text style={[styles.resultText, { color: c.text }]}>{finished.loadedReport}</Text>
+              ) : null}
+              {finished.readability ? (
+                <Text style={[styles.resultText, { color: c.mutedText }]}>{finished.readability}</Text>
               ) : null}
               {finished.reportNote ? (
                 <Text style={[styles.resultText, { color: c.mutedText }]}>Not loaded into the Report tab: {finished.reportNote}</Text>

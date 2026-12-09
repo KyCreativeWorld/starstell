@@ -27,6 +27,7 @@ import {
   type ReadResult,
 } from "../readAuditFiles";
 import { AuditRunError, estimateTokens, type ModelClient } from "./modelClient";
+import { type ReadabilityStats, simplifyJson } from "../simplify";
 import {
   phaseDocuments,
   PHASES,
@@ -54,6 +55,8 @@ export interface StepStatus {
 
 export interface PipelineResult {
   steps: StepStatus[];
+  /** The readability check after each step, when the audit is simplified. */
+  readability: ReadabilityStats[];
   /** Every file produced, across phases. */
   files: DriveFile[];
 }
@@ -105,6 +108,9 @@ interface Ctx {
   calls: CallLog[];
   /** Replies that weren't valid JSON even after a retry, kept for a human to read. */
   rawReplies: DriveFile[];
+  /** Simplified report: check each step's writing for a non-expert reader. */
+  simplified: boolean;
+  readability: ReadabilityStats[];
 }
 
 export async function runAuditPipeline({
@@ -114,11 +120,14 @@ export async function runAuditPipeline({
   signal,
   onProgress,
   onPhaseComplete,
+  simplified = false,
 }: {
   client: ModelClient;
   auditName: string;
   data: ReadResult;
   signal?: AbortSignal;
+  /** After each step, the AI checks its writing and rewrites anything a non-expert couldn't follow (see simplify.ts). */
+  simplified?: boolean;
   onProgress?: (message: string) => void;
   /** Called after each phase with that phase's files, e.g. to save them to Drive. */
   onPhaseComplete?: (phase: number, files: DriveFile[]) => Promise<void>;
@@ -136,6 +145,8 @@ export async function runAuditPipeline({
     identity: null,
     calls: [],
     rawReplies: [],
+    simplified,
+    readability: [],
   };
   const statuses: StepStatus[] = STEPS.map((d) => ({
     step: d.step,
@@ -151,6 +162,7 @@ export async function runAuditPipeline({
     const startedAt = new Date();
     const callsBefore = ctx.calls.length;
     const rawBefore = ctx.rawReplies.length;
+    const readabilityBefore = ctx.readability.length;
     let failure: unknown = null;
 
     for (const def of phaseSteps) {
@@ -163,7 +175,9 @@ export async function runAuditPipeline({
       const before = ctx.calls.length;
       try {
         const output = await runStep(ctx, def);
-        const { saved, working } = splitWorking(output);
+        const split = splitWorking(output);
+        const { working } = split;
+        const saved = ctx.simplified ? await checkReadability(ctx, def, split.saved) : split.saved;
         ctx.outputs.set(def.step, saved);
         ctx.working.set(def.step, working);
         status.status = "done";
@@ -200,6 +214,7 @@ export async function runAuditPipeline({
             model: client.model,
             steps: statuses.filter((s) => s.phase === phase),
             prompts: ctx.calls.slice(callsBefore),
+            ...(ctx.simplified ? { readability_checks: ctx.readability.slice(readabilityBefore) } : {}),
             ...(phase === 1 ? fileListForResults(data, ctx.identity) : {}),
           },
           null,
@@ -218,7 +233,42 @@ export async function runAuditPipeline({
           );
     }
   }
-  return { steps: statuses, files: allFiles };
+  return { steps: statuses, files: allFiles, readability: ctx.readability };
+}
+
+/**
+ * Simplified report: the AI checks the step's own writing and rewrites what a
+ * non-expert couldn't follow. Only prose changes, and only when the rewrite keeps
+ * every number and ID; if the check itself fails, the step's output is kept as is.
+ */
+async function checkReadability(ctx: Ctx, def: StepDef, saved: Json): Promise<Json> {
+  const scope = `Phase ${def.phase} · Step ${def.step}`;
+  try {
+    const { value, stats } = await simplifyJson(ctx.client, saved, {
+      scope: `${scope}: ${def.title}`,
+      label: scope,
+      signal: ctx.signal,
+      onProgress: ctx.progress,
+      scrub: ctx.identity?.scrubWords,
+      onReply: (reply, validJson) =>
+        ctx.calls.push({
+          step: def.step,
+          part: "readability check",
+          attempt: 0,
+          stop_reason: reply.stopReason,
+          model: reply.model,
+          input_tokens: reply.usage.inputTokens,
+          output_tokens: reply.usage.outputTokens,
+          valid_json: validJson,
+        }),
+    });
+    ctx.readability.push(stats);
+    return value;
+  } catch (e) {
+    if (ctx.signal?.aborted) throw e;
+    ctx.readability.push({ scope, checked: 0, rewritten: 0, refused: 0, unchecked: 0 });
+    return saved;
+  }
 }
 
 /** Sections named working_* go to later steps only; everything else is saved. */

@@ -142,14 +142,14 @@ Navigation is in-app tab state in `App.tsx`, not URL routing. The Dashboard, Rep
 
 | Sidebar tab | Screen | Reads from | Talks to |
 |---|---|---|---|
-| Dashboard | `DashboardScreen` + `src/dashboard/*` (incl. the per-team `TeamCard`) | Current Report (`useReport`); per-card settings | AI provider (embedded chat card) |
+| Dashboard | `DashboardScreen` + `src/dashboard/*` (incl. the per-team `TeamCard`) | Current Report (`useReport`); saved layout and per-card settings | AI provider (embedded chat card) |
 | Report | `ReportScreen` | Current Report, report history, saved original PDF | Report import (upload), export |
 | Bottlenecks | `BottlenecksScreen` | Current Report (+ engine results when present) | — |
 | Skills | `SkillsScreen` | Current Report | — |
 | Timelines | `TimelinesScreen` | Current Report's `timelines` (from a full audit) and team hours lost; licenses from the engine result | — |
 | Solutions | `SolutionsScreen` | Current Report; Approve/Defer decisions | Device storage |
 | Audit → New audit | `NewAuditScreen` / `DemoAuditScreen` | User's folder or files | AI pipeline, engine, Google Drive, report import |
-| Audit → History / Evidence / Evaluation | `src/audit/pages/*` | Run info saved with the report; built-in self-checks | — |
+| Audit → History / Evidence / Evaluation | `src/audit/pages/*` | Report history (History can load or remove an audit); run info saved with the report; built-in self-checks | — |
 | Settings | `SettingsScreen` | Saved settings | Device storage |
 
 The **header** (`AppHeader`) provides:
@@ -159,6 +159,8 @@ The **header** (`AppHeader`) provides:
 - **Model badge:** shows the AI provider and model in use.
 - **New audit** button.
 - **Settings** and **profile**.
+
+The **dashboard** starts with the simple numbers (annual cost, hours lost per week, employees affected, upfront investment, annual savings, payback), then the top bottleneck, the most held-back teams, cost by bottleneck and the chat (`DEFAULT_LAYOUT` in `dashboard/cards.ts`). In edit mode, cards can be added, moved, resized and removed, and **Return to default** restores that layout after a confirming second tap.
 
 ### 3.3 How screens connect to the rest of the system
 
@@ -203,13 +205,14 @@ These modules act as the backend. They have no UI of their own; screens call the
 | Service | Main modules | Input → output | Uses AI? |
 |---|---|---|---|
 | **Report import** | `report/importReport.ts`, `report/parseReport.ts`, `report/pdf/pdfDocument.ts`, `pdfLayout.ts`, `pdfStructure.ts`, `report/markdown/markdown.ts`, `report/mapReportJson.ts` | Report PDF or Markdown → `Report` | Only for reports not in the Starstell layout |
-| **Full AI audit** | `audit/readAuditFiles.ts`, `audit/pipeline/runPipeline.ts`, `steps.ts`, `modelClient.ts`, `checkpoint.ts`, `audit/resultsReport.ts` | Folder of workplace data → step outputs (JSON), results report → `Report` | Yes, many prompts |
-| **Demo audit** | `audit/demo/runDemo.ts`, `trimToBudget.ts`, `dates.ts` | Small data sample → Markdown report with company-wide estimates → `Report` | Yes, one main prompt |
+| **Full AI audit** | `audit/readAuditFiles.ts`, `audit/pipeline/runPipeline.ts`, `steps.ts`, `modelClient.ts`, `checkpoint.ts`, `audit/resultsReport.ts` | Folder of workplace data → step outputs (JSON), results report → `Report` | Yes, many prompts (plus a readability check per step with Simplified report) |
+| **Demo audit** | `audit/demo/runDemo.ts`, `trimToBudget.ts`, `dates.ts` | Small data sample → Markdown report with company-wide estimates → `Report` | Yes, one main prompt (plus a readability check with Simplified report) |
 | **Starstell engine** | `engine/detect.ts`, `ingest.ts`, `process.ts`, `solutions.ts`, `licenses.ts`, `stats.ts`, `runEngine.ts`, `toReport.ts` | Normalized company export → computed metrics, ROI, decisions → `Report` | No |
 | **Report export** | `report/reportMarkdown.ts`, `report/pdf/writePdf.ts`, `report/exportReport.ts`, `audit/download.ts` | `Report` → PDF or Markdown: a one-page CFO brief, the issues in plain language, then an appendix of full tables that lets the file be re-imported | No |
+| **Readability check** (Simplified report) | `audit/simplify.ts`, `settings/simplifiedReport.ts`, `audit/ui/SimplifiedToggle.tsx` | A step's output, a Markdown report or a `Report` → the same, with hard-to-read prose rewritten for a non-expert | Yes |
 | **Evidence** | `evidence/EvidenceContext.tsx`, `audit/runInfo.ts`, `audit/reportCitations.ts` | Evidence IDs (`E-…`, `F3:R12`) → source records | No |
 | **Chat** | `chatClient.ts`, `components/ChatWindow.tsx` | User messages → assistant replies | Yes |
-| **Self-checks** | `audit/selfChecks.ts` | Fixed sample inputs → pass/fail for readers and writers | No |
+| **Self-checks** | `audit/selfChecks.ts` | Fixed sample inputs → pass/fail for readers, writers and the readability rewrite guard | No |
 | **AI provider detection** | `aiProvider.ts` | API key prefix → provider and endpoint | — |
 
 ### 4.1 Full AI audit pipeline
@@ -251,6 +254,11 @@ flowchart LR
   - File names in the outputs and logs have name words replaced with `[name]`. If Step 1 stops before identities are known, files are listed by ID and type only.
   - An unreadable reply to the field-map or identity prompt is replaced by a note; its text is never saved.
 - **Team timelines.** After the results report is mapped, `buildTeamTimelines.ts` reads Step 1's saved output (calendar events with start and end) and Step 4's `time_allocation` (hours by task type, including Unclassified and unbooked). It computes per-team calendar load by half hour and allocation shares, and attaches them to the Report as `timelines`. Code does this, not the AI. Only team totals are kept, and teams under 5 people are left out.
+- **Simplified report** (an on/off setting on the full and demo audit forms, `simplify.ts`). After each step, a second prompt asks the AI to check the step's own writing and rewrite anything a college student without a business background couldn't follow on first read. Then the mapped `Report`'s text gets the same check.
+  - Only prose is sent: strings of 6 or more words. IDs, names, categories, dates, numbers and `working_*` sections are never sent or changed, so later steps read the same structure.
+  - Code, not the AI, decides whether a rewrite is used (`keepsFacts`). It must keep every number, evidence handle, `[name]` placeholder, option letter and phrase the app reads back (such as "Estimate basis:"), and add none. Otherwise the original text stays. If a check fails, the step keeps its output as written.
+  - What changed is counted per step in the phase log (`readability_checks`) and summed on the results screen. The report's `AuditRunInfo.simplified` marks it, and History shows a "Simplified" badge.
+  - The checkpoint records the setting, so a resumed audit keeps it. Engine audits use no AI, so the setting doesn't apply.
 - **Saving.** After each phase, its outputs and log are passed to `onPhaseComplete`. The screen uploads them to Google Drive or keeps them to download.
 - **Resume.** `checkpoint.ts` saves every AI reply on the device, keyed by a hash of the exact prompt. If the run stops (the app closes, the computer shuts down, or an error occurs), resuming replays the pipeline. Prompts already answered are served from the checkpoint, and only the remaining ones go to the AI. The checkpoint is deleted when the audit finishes or is discarded.
 - **Temporary failures.** A dropped connection or a busy provider pauses the run (`TemporaryError`) and retries. While the device is offline, it waits for the connection to come back. The computer is kept awake during a run (`useRunGuard.ts`, using `expo-keep-awake`).
@@ -330,6 +338,7 @@ classDiagram
     }
     class AuditRunInfo {
         kind: full, demo or engine
+        simplified?
         steps and status
         files read
         cited records
@@ -347,7 +356,7 @@ The `ReportProvider`:
 
 - keeps the current report;
 - saves it on the device;
-- keeps a history of the last 8 reports for the report switcher;
+- keeps a history of the last 8 reports for the report switcher, and removes one on request (`removeReport`; removing the loaded report clears it);
 - keeps a copy of the original or generated PDF for the Report tab's PDF view.
 
 ---
@@ -416,6 +425,10 @@ sequenceDiagram
             PL->>CP: save reply
         end
     end
+    opt Simplified report
+        PL->>AI: after each step, its prose (readability check)
+        AI-->>PL: rewrites, kept only if keepsFacts passes
+    end
     loop After each phase
         PL->>NA: phase outputs + log
         NA->>DR: upload to run folder
@@ -425,6 +438,9 @@ sequenceDiagram
     NA->>IR: map results report
     IR->>AI: map to Report JSON
     IR-->>NA: Report + run info (cited records)
+    opt Simplified report
+        NA->>AI: the Report's text fields (readability check)
+    end
     NA->>NA: buildTeamTimelines(Step 1, Step 4 outputs)
     NA->>RC: setReport
     NA->>CP: delete checkpoint
@@ -448,9 +464,15 @@ sequenceDiagram
     end
     DA->>AI: one prompt (demo_audit.md + data + headcount)
     AI-->>DA: Markdown report with company-wide estimates
+    opt Simplified report (the prompt also asks for plain language)
+        DA->>AI: the report's paragraphs and list items (readability check)
+    end
     DA->>IR: import Markdown
     IR->>AI: map to Report JSON
     IR-->>DA: Report (estimateBasis set)
+    opt Simplified report
+        DA->>AI: the Report's text fields (readability check)
+    end
     DA->>RC: setReport
     Note over RC: Data pages show the "Estimated" banner
 ```
@@ -521,6 +543,7 @@ Common behavior (`modelClient.ts`):
 | Audit step prompts: phase brief, step instructions, data batch (names replaced by person IDs after Step 1) | Full audit |
 | Demo prompt and sample data; date-column question | Demo audit |
 | Report text plus the JSON schema | Importing a report in another layout; after an audit |
+| Prose from step outputs (name words replaced by `[name]`) or from the report, for a plain-language check | Full or demo audit with Simplified report |
 | Chat messages | Chat |
 
 ### 7.2 Google (web only)
@@ -552,6 +575,7 @@ Nothing is stored on a Starstell server. Everything below lives on the user's de
 | Paused-audit checkpoint (AI replies) | IndexedDB `starstell` → `files` → `audit.checkpoint` | `starstell-audit-checkpoint.json` | `checkpointStore` |
 | Dashboard layout | localStorage `starstell.dashboard.v2` | Secure store | `dashboard/cards.ts` |
 | Dashboard card settings | localStorage `starstell.cardSettings` | `starstell-card-settings.json` | `dashboard/cardSettings.ts` |
+| Simplified report setting | localStorage `starstell.simplifiedReport` | Secure store | `settings/simplifiedReport.ts` |
 | Solution decisions (Approve/Defer) | localStorage `starstell.solutionDecisions.v1` | Secure store | `solutions/useDecisions.ts` |
 | Audit results | Google Drive run folder, or browser downloads | — | `googleDrive.web.ts`, `download.ts` |
 
@@ -604,7 +628,7 @@ flowchart LR
 - **AI calls.** They go straight from the device to the provider tied to the user's key. The key is stored on the device and sent only in that provider's authorization header.
 - **Identity handling.**
   - Only Step 1 of the full audit sees real identifiers. Its field-map prompt sees the first 15 records of each file; its identity prompt sees only the distinct identifier values.
-  - Every later prompt uses person IDs.
+  - Every later prompt uses person IDs. The Simplified report's readability check in the full audit sends only text that is saved with the results, with any word of a known name replaced by `[name]`. In the demo it sends the demo's own report, which the demo prompt tells the AI to write without names.
   - The engine reports only team-level totals.
   - Team timelines keep only team totals, and leave out teams under 5 people.
   - Audit results saved to Drive use person IDs and team names. Step 1's model-written notes, file names and unreadable replies are scrubbed or withheld (see 4.1).

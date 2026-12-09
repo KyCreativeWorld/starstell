@@ -49,4 +49,6 @@ export const STORAGE_KEYS = {
   dataFolder: 'starstell.dataFolder',
   // v2: the layout changed to KPI tiles + charts, so older saved layouts are ignored.
   dashboard: 'starstell.dashboard.v2',
-  profile: 'starstell.profile',} as const;
+  profile: 'starstell.profile',
+  simplifiedReport: 'starstell.simplifiedReport',
+} as const;

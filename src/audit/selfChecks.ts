@@ -15,6 +15,7 @@ import { extractLayout } from '../report/pdf/pdfLayout';
 import { buildBlocks } from '../report/pdf/pdfStructure';
 import { markdownToPdf } from '../report/pdf/writePdf';
 import { reportToMarkdown } from '../report/reportMarkdown';
+import { keepsFacts } from './simplify';
 import type { Report } from '../report/types';
 
 export interface CheckResult {
@@ -124,6 +125,27 @@ export async function runSelfChecks(): Promise<CheckResult[]> {
       expect(summary(again) === summary(parsed!), `Read back as ${summary(again)}, expected ${summary(parsed!)}.`);
       return 'Read back unchanged.';
     }),
+  );
+
+  results.push(
+    await run(
+      'Simplified rewrites keep the facts',
+      'A plain-language rewrite is only used if it keeps every number, ID and key phrase.',
+      () => {
+        const original = 'Bench time averaged 12.5 h per week (F3:R12), so we recommend Option A.';
+        const cases: [string, boolean][] = [
+          ['People waited 12.5 hours a week between projects (F3:R12), so we recommend Option A.', true],
+          ['People waited 13 hours a week between projects (F3:R12), so we recommend Option A.', false],
+          ['People waited 12.5 hours a week between projects, so we recommend Option A.', false],
+          ['People waited 12.5 hours a week between projects (F3:R12), so Option A is best.', false],
+          ['People waited 12.5 hours a week, about 2 days, between projects (F3:R12), so we recommend Option A.', false],
+        ];
+        for (const [rewrite, want] of cases) {
+          expect(keepsFacts(original, rewrite) === want, `"${rewrite}" was ${want ? 'refused' : 'accepted'}.`);
+        }
+        return `${cases.length} rewrites judged correctly.`;
+      },
+    ),
   );
 
   results.push(

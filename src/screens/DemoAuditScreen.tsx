@@ -18,6 +18,9 @@ import type { FitResult } from '../audit/demo/trimToBudget';
 import { canDownload } from '../audit/download';
 import { downloadMarkdown } from '../report/exportReport';
 import { importReport } from '../report/importReport';
+import { useSimplifiedReport } from '../settings/simplifiedReport';
+import { SimplifiedToggle } from '../audit/ui/SimplifiedToggle';
+import { describeStats, type ReadabilityStats, simplifyReport } from '../audit/simplify';
 import { ReportParseError } from '../report/parseReport';
 import { useReport } from '../report/ReportContext';
 import type { TabName } from '../components/Sidebar';
@@ -52,6 +55,8 @@ export function DemoAuditScreen({
   const [loadNote, setLoadNote] = useState<{ ok: boolean; text: string } | null>(null);
 
   const [name, setName] = useState('');
+  const [simplified] = useSimplifiedReport();
+  const [readNote, setReadNote] = useState<string | null>(null);
   // Headcount, so the demo can scale its sample to the whole company.
   const [employees, setEmployees] = useState('');
   const [teamSizes, setTeamSizes] = useState('');
@@ -148,6 +153,7 @@ export function DemoAuditScreen({
     setError(null);
     setResult(null);
     setLoadNote(null);
+    setReadNote(null);
     setElapsed(0);
     const controller = new AbortController();
     abortRef.current = controller;
@@ -162,7 +168,9 @@ export function DemoAuditScreen({
         headcount: { total: Number(employees.replace(/[^\d.]/g, '')) || undefined, teams: teamSizes },
         signal: controller.signal,
         onProgress: setProgress,
+        simplified,
       });
+      const readability: ReadabilityStats[] = out.readability ? [out.readability] : [];
       setResult({ ...out, name: auditName });
       toast(out.blocked ? 'Demo audit stopped' : 'Demo audit finished');
       // Load the report into the Report tab (the AI maps it into the report layout).
@@ -172,6 +180,12 @@ export function DemoAuditScreen({
             { kind: 'markdown', text: out.markdown, fileName: `${auditName} demo report.md` },
             { client, onProgress: setProgress, signal: controller.signal },
           );
+          // Simplified report: check the mapped report's text too.
+          if (simplified) {
+            const checked = await simplifyReport(client, imported.report, { onProgress: setProgress, signal: controller.signal });
+            imported.report = checked.value;
+            readability.push(checked.stats);
+          }
           // Saved with the report: how the run went, and the file records it cites.
           imported.report.audit = buildRunInfo({
             kind: 'demo',
@@ -185,6 +199,7 @@ export function DemoAuditScreen({
             data: fit.data,
             citedIn: [out.markdown],
           });
+          if (simplified) imported.report.audit.simplified = true;
           setReport(imported.report);
           setLoadNote({
             ok: true,
@@ -199,6 +214,7 @@ export function DemoAuditScreen({
           });
         }
       }
+      setReadNote(describeStats(readability) ?? null);
     } catch (e) {
       setError(
         controller.signal.aborted
@@ -247,6 +263,10 @@ export function DemoAuditScreen({
         onChangeText={setTeamSizes}
         placeholder="e.g. Sales 40, Support 25, Finance 8"
         autoCapitalize="words"
+      />
+      <SimplifiedToggle
+        disabled={!!progress}
+        note="The AI writes for a college student, then checks its own report and rewrites anything hard to follow. Numbers and evidence never change. Adds a short check at the end."
       />
     </StepCard>
   );
@@ -371,6 +391,7 @@ export function DemoAuditScreen({
             {loadNote ? (
               <Text style={[styles.meta, styles.loadNote, { color: loadNote.ok ? c.text : c.mutedText }]}>{loadNote.text}</Text>
             ) : null}
+            {readNote ? <Text style={[styles.meta, styles.loadNote, { color: c.mutedText }]}>{readNote}</Text> : null}
             <View style={styles.actions}>
               {canDownload ? (
                 <>

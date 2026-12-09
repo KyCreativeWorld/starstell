@@ -58,6 +58,7 @@ export function AuditHistoryPage({ onStartAudit, onOpenReport }: { onStartAudit:
                 <View style={styles.main}>
                   <View style={styles.badges}>
                     <Badge label={src.label} tone={src.tone} />
+                    {audit?.simplified ? <Badge label="Simplified" tone="muted" /> : null}
                     {current ? <Badge label="Loaded now" tone="green" /> : null}
                     {failed ? <Badge label={`${failed} step${failed === 1 ? '' : 's'} failed`} tone="red" /> : null}
                   </View>

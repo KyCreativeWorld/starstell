@@ -123,16 +123,22 @@ export function sizeOfCard(key: LayoutKey, saved: Record<string, unknown> | unde
   return def.resizable && typeof s === 'string' && (CARD_SIZES as string[]).includes(s) ? (s as CardSize) : def.size;
 }
 
-/** The example dashboard's arrangement: number tiles, summary, lifecycle map, value ranges, cost bars, chat. */
+/**
+ * The starting dashboard: the simple numbers first (cost, hours, people, then
+ * what the fix costs, saves and how fast it pays back), then the biggest
+ * problem, the teams held back most, the costliest problems, and the chat.
+ * On a 4-column grid the eight tiles fill two rows; on 2 columns, four.
+ */
 export const DEFAULT_LAYOUT: LayoutKey[] = [
-  'recommendedFixes',
-  'netValue',
-  'shelfware',
-  'citationRate',
-  'execSummary',
-  'lifecycle',
-  'valueRanges',
-  'costBars',
+  'annualCost',
+  'hoursLost',
+  'employees',
+  'upfront',
+  'savings',
+  'payback',
+  'topBottleneck',
+  'teams',
+  'costByBottleneck',
   'chat',
 ];
 
