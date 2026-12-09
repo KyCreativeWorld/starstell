@@ -1,6 +1,6 @@
 # Frontend decisions: what to take from "example frontend"
 
-Decided 2026-12-03, comparing the current Expo app with `example frontend/` (a plain HTML/CSS/JS version of the same app).
+Decided 2026-12-03, comparing the current Expo app with `example frontend/` (a plain HTML/CSS/JS version of the same app). That folder was removed on 2026-12-08 once these pieces were rebuilt; it remains in git history.
 
 The Expo app stays the only frontend: these pieces are rebuilt in it, not copied.
 

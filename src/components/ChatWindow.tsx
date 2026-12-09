@@ -274,7 +274,7 @@ const styles = StyleSheet.create({
     shadowRadius: 20,
     elevation: 4,
   },
-  // On the dashboard the chat fills its card's whole width, as in the example.
+  // On the dashboard the chat fills its card's whole width.
   panelFill: { flex: 1, maxWidth: '100%', paddingHorizontal: 16, paddingVertical: 14 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   headerText: { flex: 1 },

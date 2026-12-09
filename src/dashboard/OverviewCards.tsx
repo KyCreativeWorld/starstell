@@ -1,5 +1,5 @@
 /**
- * The cards from the example dashboard's arrangement: net value, unused
+ * Overview cards: net value, unused
  * licenses and citation tiles, the executive summary, the lifecycle map, value
  * ranges and cost bars. Each is built only from data the report has; when the
  * data is missing the card says so and names what would fill it.
@@ -45,7 +45,7 @@ const DECISION: Record<EconomicDecision, { label: string; tone: BadgeTone }> = {
   INSUFFICIENT_DATA: { label: 'Not enough data', tone: 'muted' },
 };
 
-/** The lifecycle stages in order, with the example's one-line descriptions. Other stages follow. */
+/** The lifecycle stages in order, with one-line descriptions. Other stages follow. */
 const STAGES: { key: string; sub: string }[] = [
   { key: 'Reach', sub: 'Awareness and outbound' },
   { key: 'Acquire', sub: 'Selection' },

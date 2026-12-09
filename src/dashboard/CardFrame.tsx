@@ -80,7 +80,7 @@ export function Kpi({
 }: {
   value: string | undefined;
   caption?: string;
-  /** Color of the hint, as in the example's KPI tiles. */
+  /** Color of the hint. */
   tone?: 'muted' | 'primary' | 'good' | 'danger';
 }) {
   const { theme } = useTheme();
