@@ -27,6 +27,16 @@ import {
   type ReadResult,
 } from "../readAuditFiles";
 import { AuditRunError, estimateTokens, type ModelClient, type ModelReply } from "./modelClient";
+import {
+  buildTimelines,
+  guessLedger,
+  guessTimeFields,
+  LEDGERS,
+  TIME_FIELD_NAMES,
+  type FileRoles,
+  type Ledger,
+  type TimeFields,
+} from "./timelines";
 import { type ReadabilityStats, simplifyJson } from "../simplify";
 import {
   phaseDocuments,
@@ -40,7 +50,11 @@ import {
 /** Estimated tokens of data per prompt. Small enough for most providers' models, with room for the brief and the reply. */
 const DATA_BUDGET = 60_000;
 /** Prompts of one step sent at the same time. Higher is faster, but more likely to hit a provider's rate limit. */
-const PARALLEL_PROMPTS = 4;
+const PARALLEL_PROMPTS = 6;
+/** Step 3: records shown to the AI per work-item group; the rest are counted in code. */
+const GROUP_SHOW = [40, 20, 10, 5];
+/** Step 3: how many prompts the task records may take before groups are shown in less detail. */
+const TASK_PROMPT_TARGET = 12;
 /** CSV/text records per group when records have no work-item key. */
 const UNKEYED_CHUNK = 150;
 
@@ -90,6 +104,10 @@ interface Identity {
   >;
   /** Record handle → person IDs it belongs to. */
   recordPeople: Map<string, string[]>;
+  /** Per file: which ledger it is and which columns hold its times (for the code-built timelines). */
+  roles: Map<string, FileRoles>;
+  /** The person an identifier value belongs to. */
+  personOf: (value: string) => string | undefined;
   /** Replaces whole identifier values with person IDs. */
   scrub: (text: string) => string;
   /** Also replaces any single word of an identifier with [name] (for the model's free text). */
@@ -106,6 +124,12 @@ interface Ctx {
   outputs: Map<number, Json>;
   /** Working sections (named working_*) passed to later steps but never saved. */
   working: Map<number, Json>;
+  /** What later AI steps read in place of a step's saved output (Step 1: per-person totals, not every timeline entry). */
+  forLater: Map<number, Json>;
+  /** Step 1's cleaned time entries per person, for hours by task type in Step 4. */
+  reported: Map<string, { handle: string; hours: number; work_item?: string }[]>;
+  /** Step 1's per-person totals. */
+  summaries: Json[];
   identity: Identity | null;
   calls: CallLog[];
   /** Replies that weren't valid JSON even after a retry, kept for a human to read. */
@@ -144,6 +168,9 @@ export async function runAuditPipeline({
     progress: (m) => onProgress?.(m),
     outputs: new Map(),
     working: new Map(),
+    forLater: new Map(),
+    reported: new Map(),
+    summaries: [],
     identity: null,
     calls: [],
     rawReplies: [],
@@ -158,13 +185,58 @@ export async function runAuditPipeline({
     prompts: 0,
   }));
   const allFiles: DriveFile[] = [];
+  /** Each simplified step's checked output, used when its phase is saved. Later steps read the unchecked output, so their prompts don't depend on when a check finishes. */
+  const checked = new Map<number, Promise<Json>>();
+  /** Phases are saved one after another, in the background while the next phase runs. */
+  let saving: Promise<void> = Promise.resolve();
+
+  /** Waits for the phase's readability checks, then saves its outputs, unreadable replies and log. */
+  const savePhase = async (phase: number, startedAt: Date) => {
+    const phaseSteps = STEPS.filter((d) => d.phase === phase);
+    const outputs = new Map<number, Json>();
+    for (const d of phaseSteps) {
+      if (!ctx.outputs.has(d.step)) continue;
+      outputs.set(d.step, (await checked.get(d.step)) ?? ctx.outputs.get(d.step)!);
+    }
+    for (const st of statuses) if (st.phase === phase) st.prompts = ctx.calls.filter((c) => c.step === st.step).length;
+    const failed = statuses.some((st) => st.phase === phase && st.status === "failed");
+    if (!outputs.size && !failed) return;
+    const stepNums = new Set(phaseSteps.map((d) => d.step));
+    const files: DriveFile[] = [...outputs].map(([step, out]) => ({
+      name: `phase_${phase}_step_${step}_output.json`,
+      mimeType: "application/json",
+      content: JSON.stringify(out, null, 2),
+    }));
+    files.push(...ctx.rawReplies.filter((f) => f.name.startsWith(`phase_${phase}_`)));
+    files.push({
+      name: `phase_${phase}_log.json`,
+      mimeType: "application/json",
+      content: JSON.stringify(
+        {
+          audit_name: auditName,
+          phase,
+          started_at: startedAt.toISOString(),
+          finished_at: new Date().toISOString(),
+          provider: client.provider.label,
+          model: client.model,
+          steps: statuses.filter((st) => st.phase === phase),
+          prompts: ctx.calls.filter((c) => stepNums.has(c.step)),
+          ...(ctx.simplified
+            ? { readability_checks: ctx.readability.filter((r) => r.scope.startsWith(`Phase ${phase} ·`)) }
+            : {}),
+          ...(phase === 1 ? fileListForResults(data, ctx.identity) : {}),
+        },
+        null,
+        2,
+      ),
+    });
+    allFiles.push(...files);
+    await onPhaseComplete?.(phase, files);
+  };
 
   for (const phase of PHASES) {
     const phaseSteps = STEPS.filter((d) => d.phase === phase);
     const startedAt = new Date();
-    const callsBefore = ctx.calls.length;
-    const rawBefore = ctx.rawReplies.length;
-    const readabilityBefore = ctx.readability.length;
     let failure: unknown = null;
 
     for (const def of phaseSteps) {
@@ -174,70 +246,42 @@ export async function runAuditPipeline({
         status.reason = `No prompt yet (audit_process/phase_${def.phase}/step_${def.step}_prompt.txt).`;
         continue;
       }
-      const before = ctx.calls.length;
       try {
         const output = await runStep(ctx, def);
-        const split = splitWorking(output);
-        const { working } = split;
-        const saved =
-          ctx.simplified && !RECORD_LEVEL_STEPS.has(def.step)
-            ? await checkReadability(ctx, def, split.saved)
-            : split.saved;
+        const { saved, working } = splitWorking(output);
         ctx.outputs.set(def.step, saved);
         ctx.working.set(def.step, working);
+        if (ctx.simplified && !RECORD_LEVEL_STEPS.has(def.step)) {
+          const check = checkReadability(ctx, def, saved);
+          // Settled even when paused (the run itself reports the pause), so it never goes unhandled.
+          check.catch(() => {});
+          checked.set(def.step, check);
+        }
         status.status = "done";
       } catch (e) {
         if (signal?.aborted) throw e;
         status.status = "failed";
         status.reason = e instanceof Error ? e.message : String(e);
         failure = e;
-      } finally {
-        status.prompts = ctx.calls.length - before;
       }
       if (failure) break;
     }
 
-    // Save the phase: each finished step's output, unreadable replies, and a log.
-    const ran = phaseSteps.filter((d) => ctx.outputs.has(d.step));
-    if (ran.length || failure) {
-      const files: DriveFile[] = ran.map((d) => ({
-        name: `phase_${phase}_step_${d.step}_output.json`,
-        mimeType: "application/json",
-        content: JSON.stringify(ctx.outputs.get(d.step), null, 2),
-      }));
-      files.push(...ctx.rawReplies.slice(rawBefore));
-      files.push({
-        name: `phase_${phase}_log.json`,
-        mimeType: "application/json",
-        content: JSON.stringify(
-          {
-            audit_name: auditName,
-            phase,
-            started_at: startedAt.toISOString(),
-            finished_at: new Date().toISOString(),
-            provider: client.provider.label,
-            model: client.model,
-            steps: statuses.filter((s) => s.phase === phase),
-            prompts: ctx.calls.slice(callsBefore),
-            ...(ctx.simplified ? { readability_checks: ctx.readability.slice(readabilityBefore) } : {}),
-            ...(phase === 1 ? fileListForResults(data, ctx.identity) : {}),
-          },
-          null,
-          2,
-        ),
-      });
-      allFiles.push(...files);
-      ctx.progress(`Saving Phase ${phase}…`);
-      await onPhaseComplete?.(phase, files);
-    }
+    const save = saving.then(() => savePhase(phase, startedAt));
+    saving = save;
     if (failure) {
+      await save;
       throw failure instanceof AuditRunError
         ? failure
         : new AuditRunError(
             `Phase ${phase} stopped: ${String((failure as Error)?.message ?? failure)}`,
           );
     }
+    save.catch(() => {});
   }
+  ctx.progress(`Saving Phase ${PHASES[PHASES.length - 1]}…`);
+  await saving;
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   return { steps: statuses, files: allFiles, readability: ctx.readability };
 }
 
@@ -548,12 +592,18 @@ async function ensureIdentity(
         "You are seeing only the first records of each file. Build the field map and readiness notes described in the brief. " +
           "Return only this JSON:\n" +
           '{"field_map":[{"concept":"","file_id":"","fields":[""],"unit":"","transformation":"","status":"found|candidate|missing"}],' +
-          '"files":[{"file_id":"F1","person_fields":[""],"team_field":null,"work_item_fields":[""]}],' +
+          '"files":[{"file_id":"F1","person_fields":[""],"team_field":null,"work_item_fields":[""],"ledger":"scheduled|reported|planned|events|other",' +
+          '"time_fields":{"start":null,"end":null,"date":null,"hours":null,"status":null,"submitted":null,"approved":null,"created":null,"modified":null,"period_end":null,"billable":null,"title":null}}],' +
           '"assumptions":[""],"open_questions":[""]}\n' +
           "person_fields: the exact column names (CSV), property names (calendar: ORGANIZER, ATTENDEE) or dotted field paths " +
           '(JSON files: the text before "=", e.g. data.OwnerId or data.payload.headers.From) that identify a person. ' +
           "Use the same naming for team_field and work_item_fields. " +
-          "team_field: the column naming the person's team, or null. work_item_fields: columns holding a project, engagement, booking or work-item code.",
+          "team_field: the column naming the person's team, or null. work_item_fields: columns holding a project, engagement, booking or work-item code. " +
+          "ledger: scheduled (calendar events with a start and end), reported (time entries: a date and hours), planned (bookings or assignments: a date range and hours), " +
+          "events (any other stream of timestamped activity: messages, record edits, status changes), or other (no usable times). " +
+          "time_fields: the field holding each concept in that file, named the same way, or null. hours: hours or duration (say minutes in the unit if it is minutes). " +
+          "submitted/approved: when a time entry was submitted and approved. created/modified: when a record was made and last changed. period_end: the end of a timesheet period. " +
+          "title: a subject or summary. Code builds the timelines from these fields, so name them exactly.",
       ),
       samples.join("\n\n"),
     ],
@@ -601,6 +651,26 @@ async function ensureIdentity(
       team: cur?.team ?? null,
       workItem: cur?.workItem ?? [],
     });
+  }
+
+  // Each file's ledger and time fields, for the timelines code builds. Names are matched leniently; gaps are filled by column name.
+  const roles = new Map<string, FileRoles>();
+  const given = new Map<string, any>(
+    ((fm.json.files as any[]) ?? []).filter((x) => x?.file_id).map((x) => [String(x.file_id), x]),
+  );
+  for (const f of files) {
+    const g = given.get(f.id);
+    const time: TimeFields = {};
+    for (const key of TIME_FIELD_NAMES) {
+      const v = g?.time_fields?.[key];
+      if (typeof v !== "string" || !v.trim()) continue;
+      const resolved = resolveField(f, v);
+      // Calendar properties are named without their parameters (DTSTART, not DTSTART;TZID=…).
+      if (resolved) time[key] = f.kind === "ics" ? resolved.split(";")[0].trim().toUpperCase() : resolved;
+    }
+    const filled = f.kind === "csv" || f.kind === "json" ? guessTimeFields(f, time) : time;
+    const ledger: Ledger = LEDGERS.includes(g?.ledger) ? g.ledger : guessLedger(f, filled);
+    roles.set(f.id, { ledger, time: filled, workItem: fileFields.get(f.id)?.workItem ?? [] });
   }
 
   // 2. Identities, from the distinct identifier values only (not the full records).
@@ -723,6 +793,8 @@ async function ensureIdentity(
     people,
     fileFields,
     recordPeople,
+    roles,
+    personOf: (value) => known.get(norm(value)),
     scrub: makeScrubber(people),
     scrubWords: makeWordScrubber(people),
   };
@@ -741,41 +813,32 @@ async function ensureIdentity(
 
 async function runTimelines(ctx: Ctx, def: StepDef): Promise<Json> {
   const { identity, meta } = await ensureIdentity(ctx, def);
-  const byPerson = groupRecords(
-    ctx.data.files,
-    (r) => identity.recordPeople.get(r.handle) ?? [],
-  );
   const unassigned = ctx.data.files.reduce(
     (n, f) =>
       n + f.records.filter((r) => !identity.recordPeople.has(r.handle)).length,
     0,
   );
 
-  const units = identity.people
-    .filter((p) => byPerson.has(p.person_id))
-    .map((p) => ({
-      id: p.person_id,
-      text:
-        `<person id="${p.person_id}" team="${p.team_id ?? ""}">\n` +
-        groupBlocks(
-          ctx.data.files,
-          byPerson.get(p.person_id)!,
-          identity.scrub,
-        ) +
-        "\n</person>",
-    }));
-
-  const result = await runBatches(ctx, def, units, (batch, i, n) => [
-    task(
-      def,
-      `timelines, prompt ${i} of ${n}`,
-      `Identity resolution is done. Each person below is final, with their records grouped under them, and names and emails already replaced by person IDs. ` +
-        `Build the timeline for each person in this prompt (${batch.map((u) => u.id).join(", ")}) following the brief's Step 1 rules. ` +
-        "Return only this JSON:\n" +
-        '{"timelines":[/* one entry per person, as the brief\'s output contract defines */],"excluded_records":[{"handle":"","reason":""}],"open_questions":[""]}',
-    ),
-    batch.map((u) => u.text).join("\n\n"),
-  ]);
+  // The timelines themselves are sorting and arithmetic over every record: code does them, not the AI.
+  ctx.progress(`Phase ${def.phase} · Step ${def.step} · building timelines from every record…`);
+  const built = buildTimelines({
+    files: ctx.data.files,
+    people: identity.people,
+    recordPeople: identity.recordPeople,
+    roles: identity.roles,
+    personOf: identity.personOf,
+    scrub: identity.scrub,
+    today: new Date().toISOString().slice(0, 10),
+  });
+  ctx.reported = built.reported;
+  ctx.summaries = built.summaries;
+  const result: Json = { timelines: built.timelines };
+  const ledgers = Object.fromEntries(
+    ctx.data.files.map((f) => {
+      const r = identity.roles.get(f.id);
+      return [f.id, r ? { ledger: r.ledger, ...r.time } : { ledger: "other" }];
+    }),
+  );
 
   // The field map's notes and the identity review were written by the model after
   // it saw real names, so they get the same scrubbing as the data; the review's
@@ -784,7 +847,14 @@ async function runTimelines(ctx: Ctx, def: StepDef): Promise<Json> {
     meta,
     identity.scrub,
   ) as Json;
-  return {
+  // Which files each person appears in, in one pass over the records.
+  const filesOf = new Map<string, Set<string>>();
+  for (const f of ctx.data.files)
+    for (const r of f.records)
+      for (const pid of identity.recordPeople.get(r.handle) ?? [])
+        (filesOf.get(pid) ?? filesOf.set(pid, new Set()).get(pid)!).add(f.id);
+
+  const out: Json = {
     run_metadata: {
       ...runMeta,
       ...(({ files_included, files_skipped }) => ({
@@ -792,29 +862,28 @@ async function runTimelines(ctx: Ctx, def: StepDef): Promise<Json> {
         files_skipped,
       }))(fileListForResults(ctx.data, identity)),
       records_without_a_person: unassigned,
+      timeline_parameters: built.parameters,
+      ledgers_and_time_fields: ledgers,
     },
     people: identity.people.map((p) => ({
       person_id: p.person_id,
       team_id: p.team_id,
-      source_files: [
-        ...new Set(
-          ctx.data.files
-            .filter((f) =>
-              f.records.some((r) =>
-                identity.recordPeople.get(r.handle)?.includes(p.person_id),
-              ),
-            )
-            .map((f) => f.id),
-        ),
-      ],
+      source_files: [...(filesOf.get(p.person_id) ?? [])],
     })),
     identity_review: scrubDeep(identity_review ?? [], identity.scrubWords),
     ...result,
-    open_questions: [
-      ...((open_questions as unknown[]) ?? []),
-      ...((result.open_questions as unknown[]) ?? []),
-    ],
+    open_questions: (open_questions as unknown[]) ?? [],
   };
+  // Later steps read each person's totals, not every timeline entry (which would take dozens of prompts to send).
+  const { timelines: _all, ...rest } = out;
+  ctx.forLater.set(def.step, {
+    ...rest,
+    person_summaries: built.summaries,
+    person_summaries_note:
+      "Computed in code from every record: totals per person, per ISO week and per work item, cleaning counts, delays in working days, " +
+      "work-item switching and calendar fragmentation. The full timelines are saved with the results.",
+  });
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -825,9 +894,11 @@ async function runTasks(ctx: Ctx, def: StepDef): Promise<Json> {
   const { identity } = await ensureIdentity(ctx, def);
   const groups = new Map<string, Map<string, AuditRecord[]>>();
   const add = (key: string, fileId: string, r: AuditRecord) => {
-    const g = groups.get(key) ?? new Map<string, AuditRecord[]>();
-    g.set(fileId, [...(g.get(fileId) ?? []), r]);
-    groups.set(key, g);
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = new Map<string, AuditRecord[]>()));
+    const list = g.get(fileId);
+    if (list) list.push(r);
+    else g.set(fileId, [r]);
   };
 
   for (const f of ctx.data.files) {
@@ -857,19 +928,47 @@ async function runTasks(ctx: Ctx, def: StepDef): Promise<Json> {
   }
 
   const files = new Map(ctx.data.files.map((f) => [f.id, f]));
-  const units = [...groups.entries()].map(([key, byFile]) => ({
-    text:
-      `<group key="${identity.scrub(key).replace(/"/g, "'")}">\n` +
-      [...byFile.entries()]
-        .map(([fid, recs]) =>
-          fileBlock(
-            files.get(fid)!,
-            recs.map((r) => ({ ...r, text: identity.scrub(r.text) })),
-          ),
-        )
-        .join("\n") +
-      "\n</group>",
-  }));
+  const totalRecords = [...groups.values()].reduce((n, g) => n + [...g.values()].reduce((m, l) => m + l.length, 0), 0);
+
+  /** Up to `show` records of a group: its first and last, and the rest evenly spread. */
+  const pick = (recs: AuditRecord[], show: number) => {
+    if (recs.length <= show) return recs;
+    const idx = new Set<number>();
+    for (let i = 0; i < show; i++) idx.add(Math.round((i * (recs.length - 1)) / (show - 1)));
+    return [...idx].sort((a, b) => a - b).map((i) => recs[i]);
+  };
+  // Big groups are shown in less detail until the step fits in about TASK_PROMPT_TARGET prompts:
+  // the AI describes a task from examples, and the counts it needs come from code.
+  const build = (show: number) => {
+    let shown = 0;
+    const list = [...groups.entries()].map(([key, byFile]) => {
+      const all = [...byFile.values()].reduce((n, l) => n + l.length, 0);
+      const people = new Set<string>();
+      for (const recs of byFile.values()) for (const r of recs) for (const p of identity.recordPeople.get(r.handle) ?? []) people.add(p);
+      const perFile = Math.max(2, Math.ceil(show / byFile.size));
+      const blocks = [...byFile.entries()].map(([fid, recs]) => {
+        const chosen = pick(recs, perFile);
+        shown += chosen.length;
+        return fileBlock(files.get(fid)!, chosen.map((r) => ({ ...r, text: identity.scrub(r.text) })));
+      });
+      const counts = [...byFile.entries()].map(([fid, recs]) => `${fid}: ${recs.length}`).join(", ");
+      return {
+        text:
+          `<group key="${identity.scrub(key).replace(/"/g, "'")}" records="${all}" by_file="${counts}" people="${[...people].join(",")}"` +
+          `${all > show ? ` shown="examples: first, last and evenly spread"` : ""}>\n` +
+          blocks.join("\n") +
+          "\n</group>",
+      };
+    });
+    return { list, shown };
+  };
+  let built = build(GROUP_SHOW[0]);
+  for (const show of GROUP_SHOW.slice(1)) {
+    const tokens = built.list.reduce((n, u) => n + estimateTokens(u.text.length), 0);
+    if (tokens <= TASK_PROMPT_TARGET * DATA_BUDGET) break;
+    built = build(show);
+  }
+  const units = built.list;
   const peopleList = identity.people
     .map((p) => `${p.person_id}${p.team_id ? ` (team ${p.team_id})` : ""}`)
     .join("; ");
@@ -881,6 +980,7 @@ async function runTasks(ctx: Ctx, def: StepDef): Promise<Json> {
       "The events below are grouped by shared work-item key (or by file where they have none), with names and emails already replaced by person IDs. " +
         `PEOPLE: ${peopleList}\n` +
         "Create task records for these events only, following the brief's Step 3 rules. A task record may cite only handles in this prompt. " +
+        "A group with more records than it shows lists examples only: its records, by_file and people attributes give the whole group, so describe the task from the examples and use those counts, not the number of examples. " +
         'Return only this JSON:\n{"task_records":[/* as the brief defines */],"open_questions":[""]}',
     ),
     _batch.map((u) => u.text).join("\n\n"),
@@ -890,6 +990,14 @@ async function runTasks(ctx: Ctx, def: StepDef): Promise<Json> {
       grouping:
         "Events grouped by work-item key; calendar events by title; records without a key in file-order chunks",
       groups: units.length,
+      records: totalRecords,
+      records_shown_to_the_ai: built.shown,
+      ...(built.shown < totalRecords
+        ? {
+            detail_note:
+              "Large groups were shown as examples (first, last and evenly spread) with their full record counts, so the step stays within its time budget. Hours come from code in Step 1, from every record.",
+          }
+        : {}),
     },
     ...result,
   };
@@ -901,13 +1009,12 @@ async function runTasks(ctx: Ctx, def: StepDef): Promise<Json> {
 
 async function runByTeam(ctx: Ctx, def: StepDef): Promise<Json> {
   const { identity } = await ensureIdentity(ctx, def);
-  const timelines = (ctx.outputs.get(1)?.timelines as any[]) ?? [];
   const tasks = (ctx.outputs.get(3)?.task_records as any[]) ?? [];
   const otherInputs = def.inputs
     .filter((s) => s !== 1 && s !== 3 && ctx.outputs.has(s))
     .map(
       (s) =>
-        `<step_${s}_output>\n${JSON.stringify(ctx.outputs.get(s))}\n</step_${s}_output>`,
+        `<step_${s}_output>\n${JSON.stringify(ctx.forLater.get(s) ?? ctx.outputs.get(s))}\n</step_${s}_output>`,
     );
 
   const teams = new Map<string, Person[]>();
@@ -916,19 +1023,68 @@ async function runByTeam(ctx: Ctx, def: StepDef): Promise<Json> {
     teams.set(key, [...(teams.get(key) ?? []), p]);
   }
 
-  /** One person's Phase 1 timeline and task records, plus their raw records (scrubbed). */
-  const memberText = (m: Person) => {
-    const records = groupRecords(ctx.data.files, (r) =>
-      (identity.recordPeople.get(r.handle) ?? []).includes(m.person_id)
-        ? [m.person_id]
-        : [],
-    );
-    return (
-      `<person id="${m.person_id}">\n` +
-      `<phase1_timeline>${JSON.stringify(timelines.filter((t) => t?.person_id === m.person_id))}</phase1_timeline>\n` +
-      `<phase1_task_records>${JSON.stringify(tasks.filter((t) => (t?.participants ?? []).some((p: any) => p?.actor_id === m.person_id)))}</phase1_task_records>\n` +
-      `<raw_records>\n${groupBlocks(ctx.data.files, records.get(m.person_id) ?? [], identity.scrub)}\n</raw_records>\n</person>`
-    );
+  // Hours by task type, in code: a time entry cited by a Step 3 task record takes that task's
+  // category (Unclassified when its evidence is insufficient); otherwise the category most of its
+  // work item's cited entries have; otherwise Unclassified.
+  const HANDLE = /\b[A-Z]{1,3}\d+:[A-Z]\d+\b/g;
+  const categoryOf = new Map<string, string>();
+  for (const t of tasks) {
+    const cat =
+      t?.epistemic_confidence === "insufficient_evidence" || typeof t?.task_category !== "string"
+        ? "unclassified"
+        : t.task_category;
+    for (const h of JSON.stringify(t).match(HANDLE) ?? []) if (!categoryOf.has(h)) categoryOf.set(h, cat);
+  }
+  const itemVotes = new Map<string, Map<string, number>>();
+  for (const entries of ctx.reported.values())
+    for (const e of entries) {
+      const cat = categoryOf.get(e.handle);
+      if (!cat || !e.work_item) continue;
+      const votes = itemVotes.get(e.work_item) ?? new Map<string, number>();
+      votes.set(cat, (votes.get(cat) ?? 0) + e.hours);
+      itemVotes.set(e.work_item, votes);
+    }
+  const itemCategory = new Map(
+    [...itemVotes].map(([item, votes]) => [item, [...votes].sort((a, b) => b[1] - a[1])[0][0]]),
+  );
+  const hoursByCategory = (pid: string) => {
+    const out: Record<string, number> = { unclassified: 0 };
+    let fromTask = 0;
+    let fromItem = 0;
+    for (const e of ctx.reported.get(pid) ?? []) {
+      const direct = categoryOf.get(e.handle);
+      const cat = direct ?? (e.work_item ? itemCategory.get(e.work_item) : undefined) ?? "unclassified";
+      if (direct) fromTask += e.hours;
+      else if (cat !== "unclassified") fromItem += e.hours;
+      out[cat] = Math.round(((out[cat] ?? 0) + e.hours) * 100) / 100;
+    }
+    return {
+      hours: out,
+      basis: { hours_from_cited_task_records: Math.round(fromTask * 10) / 10, hours_from_work_item_code: Math.round(fromItem * 10) / 10 },
+    };
+  };
+  const summaryOf = new Map(ctx.summaries.map((x) => [String(x.person_id), x]));
+
+  /** One person's code-computed totals and hours by task type, and their task records in brief. */
+  const memberText = (m: Person) =>
+    `<person id="${m.person_id}">\n` +
+    `<totals_from_code>${JSON.stringify(summaryOf.get(m.person_id) ?? { note: "no dated records" })}</totals_from_code>\n` +
+    `<logged_hours_by_task_category>${JSON.stringify(hoursByCategory(m.person_id))}</logged_hours_by_task_category>\n</person>`;
+
+  /** A team's task records, without the evidence quotes (Step 4 counts them; Step 3 saved them in full). */
+  const teamTasks = (members: Person[]) => {
+    const ids = new Set(members.map((m) => m.person_id));
+    const rows = tasks
+      .filter((t) => (t?.participants ?? []).some((p: any) => ids.has(p?.actor_id)))
+      .map((t) => ({
+        task_id: t.task_id,
+        task_category: t.task_category,
+        outcome_status: t.outcome_status,
+        epistemic_confidence: t.epistemic_confidence,
+        participants: t.participants,
+        tools_used: t.tools_used,
+      }));
+    return `<task_records count="${rows.length}">${JSON.stringify(rows)}</task_records>`;
   };
 
   const small: { team: string; text: string }[] = [];
@@ -938,7 +1094,7 @@ async function runByTeam(ctx: Ctx, def: StepDef): Promise<Json> {
       id: m.person_id,
       text: memberText(m),
     }));
-    const text = `<team id="${team}" people="${members.map((m) => m.person_id).join(",")}">\n${parts.map((p) => p.text).join("\n")}\n</team>`;
+    const text = `<team id="${team}" people="${members.map((m) => m.person_id).join(",")}">\n${teamTasks(members)}\n${parts.map((p) => p.text).join("\n")}\n</team>`;
     if (estimateTokens(text.length) <= DATA_BUDGET) {
       small.push({ team, text });
       continue;
@@ -982,7 +1138,8 @@ async function runByTeam(ctx: Ctx, def: StepDef): Promise<Json> {
         task(
           def,
           `teams ${batch.map((u) => u.team).join(", ")}, prompt ${i} of ${n}`,
-          "This prompt holds the data for the team(s) below only: their Phase 1 timelines and task records, and their raw records with names and emails replaced by person IDs. " +
+          "This prompt holds the data for the team(s) below only: each person's totals computed in code from every record (Phase 1 timelines), their logged hours by Step 3 task category, and the team's task records. " +
+            "These totals are exact counts over all the records; build every measure from them and do not ask for the raw records. " +
             "Do this step for these teams only; comparisons across all teams happen in a later step. " +
             "Return only a JSON object with the sections this step produces.",
         ),
@@ -1002,7 +1159,7 @@ async function runOnOutputs(ctx: Ctx, def: StepDef): Promise<Json> {
   const inputs = def.inputs
     .map((s) => ({
       step: s,
-      out: { ...(ctx.outputs.get(s) ?? {}), ...(ctx.working.get(s) ?? {}) },
+      out: ctx.forLater.get(s) ?? { ...(ctx.outputs.get(s) ?? {}), ...(ctx.working.get(s) ?? {}) },
     }))
     .filter((x) => Object.keys(x.out).length);
   if (!inputs.length) {
@@ -1281,39 +1438,4 @@ function scrubDeep(value: unknown, scrub: (t: string) => string): unknown {
       Object.entries(value).map(([k, v]) => [scrub(k), scrubDeep(v, scrub)]),
     );
   return value;
-}
-
-/** Groups each file's records by the keys `keysOf` returns (a record can go under several keys). */
-function groupRecords(
-  files: ReadFile[],
-  keysOf: (r: AuditRecord) => string[],
-): Map<string, { file: ReadFile; record: AuditRecord }[]> {
-  const out = new Map<string, { file: ReadFile; record: AuditRecord }[]>();
-  for (const file of files)
-    for (const record of file.records)
-      for (const k of keysOf(record))
-        out.set(k, [...(out.get(k) ?? []), { file, record }]);
-  return out;
-}
-
-/** File blocks for a set of records, scrubbed of real identifiers. */
-function groupBlocks(
-  files: ReadFile[],
-  items: { file: ReadFile; record: AuditRecord }[],
-  scrub: (t: string) => string,
-): string {
-  return files
-    .map((f) => {
-      const recs = items
-        .filter((x) => x.file.id === f.id)
-        .map((x) => ({ ...x.record, text: scrub(x.record.text) }));
-      return recs.length
-        ? fileBlock(
-            { ...f, header: f.header ? scrub(f.header) : f.header },
-            recs,
-          )
-        : "";
-    })
-    .filter(Boolean)
-    .join("\n");
 }

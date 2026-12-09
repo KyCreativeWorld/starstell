@@ -4,9 +4,14 @@ Do the field map and readiness checks (Sections 2 and 3 of the brief) and Step 4
 (Section 4) only, for the team or teams in this prompt. Step 5 compares teams
 later, in a separate prompt, using your output.
 
-Each prompt holds one or more teams' Phase 1 timelines and task records, plus
-their raw records with names and emails replaced by person IDs. Compute every
-measure from these records.
+Each prompt holds, for one or more teams: each person's totals computed by the
+app's code from every record (the Phase 1 timelines: hours per ISO week and per
+work item for each ledger, overlaps counted once, cleaning counts, coverage,
+delays in working days, work-item switching and calendar fragmentation), their
+logged hours by Step 3 task category, and the team's task records. These are
+exact counts over all the records, not samples. Compute every measure from
+them; where a measure needs something they don't hold, mark it INSUFFICIENT_DATA
+and name what is missing.
 
 Return a JSON object with these sections from Section 7, for the teams in this
 prompt: run_metadata, step4_measures, suppression_log, open_questions.
