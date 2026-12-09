@@ -1,9 +1,23 @@
 STEP 5: AGGREGATE AND COMPARE TEAMS
 
-Do Step 5 only (Section 5 of the brief), using the Step 4 output provided: every
-team's measures, plus working_person_values, the person-level values Step 4
-computed. Do not recompute Step 4 measures. Use the person-level values only to
-run the comparisons; never copy them into your output.
+Do Step 5 only (Section 5 of the brief), using the Step 4 output provided.
 
-Return a JSON object with these sections from Section 7: step5_comparisons,
-suppression_log, hypotheses_for_step7, open_questions, narrative_summary.
+The app's code has already done the arithmetic in Sections 5.1 to 5.3 from
+Step 4's person-level values: one value per person, each team compared with
+all other teams, the Mann–Whitney U test, Cliff's delta, the Benjamini–Hochberg
+adjustment, the verdicts, and suppression for minimum group size and dominance.
+Teams with time-entry coverage under 70% are reported descriptively and left
+out of every test and baseline. These results are exact. Do not recompute them,
+and do not copy them into your reply: the app adds them to the output itself.
+
+Your part is the judgment the code cannot do:
+- Check the Section 5.4 confounders for each comparison with a notable verdict.
+- Apply complementary suppression (rule 2 of Section 5.1) where a suppressed
+  value could be recovered by subtraction.
+- Write hypotheses for Step 7, each citing the finding_ids it rests on, with
+  evidence_type INFERENCE and never pointing to an individual.
+- List open questions.
+- Write the narrative summary: 300 words or fewer, plain language, each
+  sentence tied to finding_ids, using only numbers given to you.
+
+Return only the JSON object the PIPELINE TASK describes.

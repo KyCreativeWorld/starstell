@@ -17,6 +17,8 @@ export type Strategy =
   | 'tasks'
   /** One prompt per batch of teams. */
   | 'byTeam'
+  /** Code runs the team comparisons from Step 4's person-level values; the AI interprets them. */
+  | 'compare'
   /** The listed earlier outputs, split across prompts only if they don't fit in one. */
   | 'outputs';
 
@@ -34,7 +36,7 @@ export const STEPS: StepDef[] = [
   { step: 3, phase: 1, title: 'Task records', strategy: 'tasks', inputs: [1] },
   { step: 2, phase: 1, title: 'Work and skill signals', strategy: 'outputs', inputs: [1, 3] },
   { step: 4, phase: 2, title: 'Time allocation and wait time', strategy: 'byTeam', inputs: [1, 3] },
-  { step: 5, phase: 2, title: 'Aggregate and compare teams', strategy: 'outputs', inputs: [4] },
+  { step: 5, phase: 2, title: 'Aggregate and compare teams', strategy: 'compare', inputs: [4] },
   { step: 6, phase: 2, title: 'Reach, Acquire, Convert, Expand', strategy: 'outputs', inputs: [3, 5] },
   { step: 7, phase: 3, title: 'Find the bottlenecks', strategy: 'outputs', inputs: [4, 5, 6] },
   { step: 8, phase: 3, title: 'ROI: what each bottleneck costs', strategy: 'outputs', inputs: [4, 7] },

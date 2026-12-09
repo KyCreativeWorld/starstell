@@ -382,10 +382,17 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** Parses a reply as JSON, tolerating a ```json fence or stray text around the object. */
+/**
+ * Parses a reply as JSON, tolerating a ```json fence or stray text around the object,
+ * and the slips models make in long replies: trailing commas, NaN or Infinity,
+ * comments, and raw line breaks inside strings.
+ */
 export function parseJson(text: string): unknown | null {
-  const unfenced = text.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
-  for (const candidate of [unfenced, unfenced.slice(unfenced.indexOf('{'), unfenced.lastIndexOf('}') + 1)]) {
+  const unfenced = text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
+  const start = unfenced.indexOf('{');
+  const candidates = [unfenced, unfenced.slice(start, unfenced.lastIndexOf('}') + 1)];
+  for (const candidate of [...candidates, ...candidates.map(repairJson)]) {
+    if (!candidate) continue;
     try {
       return JSON.parse(candidate);
     } catch {
@@ -393,4 +400,48 @@ export function parseJson(text: string): unknown | null {
     }
   }
   return null;
+}
+
+/** Fixes common JSON slips outside and inside strings, leaving string contents otherwise untouched. */
+export function repairJson(text: string): string {
+  let out = '';
+  let inString = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (inString) {
+      if (c === '\\') {
+        out += c + (text[i + 1] ?? '');
+        i++;
+      } else if (c === '"') {
+        inString = false;
+        out += c;
+      } else if (c === '\n') out += '\\n';
+      else if (c === '\r') out += '\\r';
+      else if (c === '\t') out += '\\t';
+      else if (c < ' ') out += `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`;
+      else out += c;
+      continue;
+    }
+    if (c === '"') {
+      inString = true;
+      out += c;
+    } else if (c === '/' && text[i + 1] === '/') {
+      while (i < text.length && text[i] !== '\n') i++;
+    } else if (c === '/' && text[i + 1] === '*') {
+      const end = text.indexOf('*/', i + 2);
+      i = end < 0 ? text.length : end + 1;
+    } else if (c === ',') {
+      // Dropped when only whitespace stands before the closing bracket.
+      let j = i + 1;
+      while (j < text.length && /\s/.test(text[j])) j++;
+      if (text[j] !== '}' && text[j] !== ']') out += c;
+    } else {
+      const word = /^-?(NaN|Infinity|undefined)\b/.exec(text.slice(i, i + 10));
+      if (word && !/[\w.]/.test(text[i - 1] ?? '')) {
+        out += 'null';
+        i += word[0].length - 1;
+      } else out += c;
+    }
+  }
+  return out;
 }

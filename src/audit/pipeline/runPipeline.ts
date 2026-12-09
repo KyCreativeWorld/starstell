@@ -38,6 +38,7 @@ import {
   type TimeFields,
 } from "./timelines";
 import { type ReadabilityStats, simplifyJson } from "../simplify";
+import { compareTeams, readPersonValues, type TeamCoverage } from "./compareTeams";
 import {
   phaseDocuments,
   PHASES,
@@ -344,6 +345,8 @@ function runStep(ctx: Ctx, def: StepDef): Promise<Json> {
       return runTasks(ctx, def);
     case "byTeam":
       return runByTeam(ctx, def);
+    case "compare":
+      return runCompare(ctx, def);
     default:
       return runOnOutputs(ctx, def);
   }
@@ -355,6 +358,21 @@ function runStep(ctx: Ctx, def: StepDef): Promise<Json> {
 
 const RETRY_NOTE =
   "PIPELINE NOTE: Your previous reply to this prompt was not a valid JSON object. Reply again with only the JSON object, nothing before or after it.";
+const EMPTY_NOTE =
+  "PIPELINE NOTE: Your previous reply to this prompt was empty. Reply with the JSON object this step asks for.";
+const SHORTER_NOTE =
+  "PIPELINE NOTE: Your previous reply to this prompt was too long and was cut off at the length limit. Reply again with a shorter JSON object: " +
+  "keep every section, but list only the most important items in each (at most 15), keep each text field to two sentences, " +
+  "and keep narrative_summary under 250 words. Spend less time thinking before you answer.";
+
+/** Why a prompt gave no JSON, in words for the person running the audit. */
+function failureReason(reply: ModelReply): string {
+  if (reply.stopReason === "max_tokens")
+    return `the reply was cut off at the model's length limit (${Math.round(reply.text.length / 1000)}K characters written)`;
+  if (!reply.text.trim())
+    return `the model sent back an empty reply (finish reason: ${reply.stopReason ?? "none given"})`;
+  return `the reply wasn't a JSON object (${Math.round(reply.text.length / 1000)}K characters, starting "${reply.text.trim().slice(0, 80).replace(/\s+/g, " ")}…")`;
+}
 
 /**
  * One prompt (plus one retry if the reply isn't JSON). Returns null if it never gave JSON.
@@ -367,12 +385,14 @@ async function ask(
   def: StepDef,
   part: string,
   blocks: string[],
-  opts: { sensitive?: boolean; quiet?: boolean } = {},
-): Promise<{ json: Json | null; cutOff: boolean }> {
+  opts: { sensitive?: boolean; quiet?: boolean; splittable?: boolean } = {},
+): Promise<{ json: Json | null; cutOff: boolean; why: string }> {
   const label = `Phase ${def.phase} · Step ${def.step} · ${part}`;
   // Quiet: the caller (runBatches) shows one progress line for all the prompts it has running.
   const progress = opts.quiet ? () => {} : ctx.progress;
   let lastText = "";
+  let why = "";
+  let note: string | null = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     const head = `${label}${attempt ? " (retry)" : ""}`;
     progress(`${head}…`);
@@ -395,7 +415,7 @@ async function ask(
         blocks: [
           ...phaseDocuments(def.phase),
           ...blocks,
-          ...(attempt ? [RETRY_NOTE] : []),
+          ...(note ? [note] : []),
         ],
         signal: ctx.signal,
         onChars: (n) => {
@@ -406,10 +426,11 @@ async function ask(
     } finally {
       clearInterval(ticker);
     }
+    // A lone object wrapped in an array is taken as that object.
+    const raw =
+      Array.isArray(reply.json) && reply.json.length === 1 ? reply.json[0] : reply.json;
     const json =
-      reply.json && typeof reply.json === "object" && !Array.isArray(reply.json)
-        ? (reply.json as Json)
-        : null;
+      raw && typeof raw === "object" && !Array.isArray(raw) ? (raw as Json) : null;
     ctx.calls.push({
       step: def.step,
       part,
@@ -420,9 +441,15 @@ async function ask(
       output_tokens: reply.usage.outputTokens,
       valid_json: !!json,
     });
-    if (json) return { json, cutOff: false };
+    if (json) return { json, cutOff: false, why: "" };
     lastText = reply.text;
-    if (reply.stopReason === "max_tokens") return { json: null, cutOff: true };
+    why = failureReason(reply);
+    const cutOff = reply.stopReason === "max_tokens";
+    // A batch that can be split is sent again as two halves by runBatches; anything else is asked for a shorter reply.
+    if (cutOff && opts.splittable) return { json: null, cutOff: true, why };
+    note = cutOff ? SHORTER_NOTE : reply.text.trim() ? RETRY_NOTE : EMPTY_NOTE;
+    // Shown in the browser console, so a failed step can be looked into even when nothing is saved to Drive.
+    if (!opts.sensitive) console.warn(`[audit] ${label}: ${why}. Reply text:\n${reply.text}`);
   }
   ctx.rawReplies.push({
     name: `phase_${def.phase}_step_${def.step}_${part.replace(/\W+/g, "_").toLowerCase()}_raw.txt`,
@@ -431,7 +458,7 @@ async function ask(
       ? "The reply to this prompt could not be read as JSON. Its text is not saved, because this prompt sees real names and emails."
       : lastText,
   });
-  return { json: null, cutOff: false };
+  return { json: null, cutOff: false, why };
 }
 
 interface Unit {
@@ -476,6 +503,7 @@ async function runBatches<T extends Unit>(
   let failed = 0;
   let done = 0;
   let running = 0;
+  let lastWhy = "";
 
   // One progress line for the whole step while several prompts run at once.
   const started = Date.now();
@@ -492,7 +520,7 @@ async function runBatches<T extends Unit>(
   // A reply cut off at the length limit is retried as two smaller halves, one after the other.
   const runOne = async (batch: T[], i: number, part: string): Promise<Json[]> => {
     sent++;
-    const r = await ask(ctx, def, part, build(batch, i + 1, total), { quiet });
+    const r = await ask(ctx, def, part, build(batch, i + 1, total), { quiet, splittable: batch.length > 1 });
     if (r.cutOff && batch.length > 1) {
       const mid = Math.ceil(batch.length / 2);
       return [
@@ -502,6 +530,7 @@ async function runBatches<T extends Unit>(
     }
     if (r.json) return [r.json];
     failed++;
+    lastWhy = r.why;
     return [];
   };
 
@@ -536,7 +565,7 @@ async function runBatches<T extends Unit>(
   const ok = results.flatMap((r) => r ?? []);
   if (!ok.length)
     throw new AuditRunError(
-      `Step ${def.step} produced no usable output (${failed} prompt(s) failed).`,
+      `Step ${def.step} produced no usable output: ${failed} prompt(s) failed. Last problem: ${lastWhy}.`,
     );
   const merged = mergeResults(ok);
   if (failed)
@@ -611,7 +640,7 @@ async function ensureIdentity(
   );
   if (!fm.json)
     throw new AuditRunError(
-      "Step 1 could not build a field map from these files.",
+      `Step 1 could not build a field map from these files: ${fm.why}.`,
     );
 
   const fileFields = new Map<
@@ -716,7 +745,7 @@ async function ensureIdentity(
       { sensitive: true },
     );
     if (!id.json)
-      throw new AuditRunError("Step 1 could not resolve identities.");
+      throw new AuditRunError(`Step 1 could not resolve identities: ${id.why}.`);
     people = ((id.json.people as any[]) ?? [])
       .filter((p) => p?.person_id)
       .map((p) => ({
@@ -1152,6 +1181,121 @@ async function runByTeam(ctx: Ctx, def: StepDef): Promise<Json> {
 }
 
 // ---------------------------------------------------------------------------
+// Step 5: code compares the teams; the AI interprets the results
+// ---------------------------------------------------------------------------
+
+/**
+ * The tests, effect sizes, suppression and baselines are arithmetic over Step 4's
+ * person-level values, so code does them (compareTeams.ts). One small prompt then
+ * checks confounders, applies complementary suppression and writes the hypotheses
+ * and summary. If that prompt fails, the code's comparisons are still kept.
+ */
+async function runCompare(ctx: Ctx, def: StepDef): Promise<Json> {
+  const values = readPersonValues(ctx.working.get(4)?.working_person_values);
+  // Without person-level values there is nothing for code to test: the AI works from Step 4's team results.
+  if (!values.length) return runOnOutputs(ctx, def);
+
+  const coverage = new Map<string, TeamCoverage & { window: number; logged: number }>();
+  for (const p of ctx.summaries) {
+    const team = p.team_id == null ? null : String(p.team_id);
+    if (!team) continue;
+    const c = coverage.get(team) ?? { coverage: null, people: 0, window: 0, logged: 0 };
+    if (Number(p.active_workdays) > 0) c.people++;
+    c.window += Number(p.workdays_in_window) || 0;
+    c.logged += Number(p.workdays_with_logged_hours) || 0;
+    coverage.set(team, c);
+  }
+  for (const c of coverage.values()) c.coverage = c.window ? c.logged / c.window : null;
+
+  const stats = compareTeams(values, coverage);
+  const compact = stats.comparisons.map((c) => ({
+    finding_id: c.finding_id,
+    team_id: c.team_id,
+    measure_id: c.measure_id,
+    unit: c.unit,
+    team: c.team_value && { median: c.team_value.median, iqr: [c.team_value.q1, c.team_value.q3], p90: c.team_value.p90 },
+    baseline: c.baseline_value && { median: c.baseline_value.median, iqr: [c.baseline_value.q1, c.baseline_value.q3] },
+    n: c.n_people,
+    n_baseline: c.n_baseline,
+    coverage: c.coverage,
+    delta: c.effect_size?.cliffs_delta ?? null,
+    adj_p: c.adjusted_p,
+    verdict: c.verdict,
+    ...(c.reason ? { reason: c.reason } : {}),
+  }));
+  const teamSizes = Object.fromEntries(
+    [...coverage].map(([t, c]) => [t, { people_with_activity: c.people, time_entry_coverage: c.coverage == null ? null : Math.round(c.coverage * 1000) / 1000 }]),
+  );
+
+  const r = await ask(ctx, def, "interpret", [
+    task(
+      def,
+      "interpret",
+      "The app's code has already run every Step 5 comparison from Step 4's person-level values, following Section 5 of the brief: " +
+        "one value per person, each team against all other teams (teams under 70% time-entry coverage left out), Mann–Whitney U, Cliff's delta, " +
+        "Benjamini–Hochberg, minimum group size and dominance suppression. The method is in <comparison_parameters>. Do not recompute or restate these numbers. " +
+        "Your part: (1) for each comparison with a notable verdict, check the Section 5.4 confounders using Step 4's output and the team sizes and coverage; " +
+        "(2) apply complementary suppression where Step 4 or the comparisons would let a suppressed value be recovered by subtraction; " +
+        "(3) write hypotheses_for_step7, each citing finding_ids; (4) open_questions; (5) narrative_summary, 300 words or fewer, citing finding_ids, using only numbers that appear below. " +
+        "Return only this JSON:\n" +
+        '{"confounders":[{"finding_id":"","confounders_checked":["grade_mix","coverage","project_phase","holidays","team_size"],"note":""}],' +
+        '"complementary_suppression":[{"team_id":"","measure_id":"","reason":""}],' +
+        '"hypotheses_for_step7":[{"hypothesis":"","finding_ids":[""],"evidence_type":"INFERENCE"}],"open_questions":[""],"narrative_summary":""}',
+    ),
+    `<step_4_output>\n${JSON.stringify(ctx.outputs.get(4) ?? {})}\n</step_4_output>`,
+    `<comparison_parameters>${JSON.stringify(stats.parameters)}</comparison_parameters>\n` +
+      `<teams>${JSON.stringify(teamSizes)}</teams>\n` +
+      `<comparisons_from_code count="${compact.length}">${JSON.stringify(compact)}</comparisons_from_code>\n` +
+      `<suppression_log_from_code>${JSON.stringify(stats.suppression_log)}</suppression_log_from_code>`,
+  ]);
+
+  const ai = r.json ?? {};
+  const byId = new Map(stats.comparisons.map((c) => [c.finding_id, c]));
+  for (const x of Array.isArray(ai.confounders) ? ai.confounders : []) {
+    const c = byId.get(String((x as any)?.finding_id));
+    if (!c) continue;
+    const checked = Array.isArray((x as any).confounders_checked) ? (x as any).confounders_checked.map(String) : [];
+    c.confounders_checked = [...new Set([...c.confounders_checked, ...checked])];
+    if ((x as any).note) (c as any).caveats = [String((x as any).note)];
+  }
+  const suppression_log: Json[] = stats.suppression_log.map((x) => ({ ...x }));
+  for (const x of Array.isArray(ai.complementary_suppression) ? ai.complementary_suppression : []) {
+    const team = String((x as any)?.team_id ?? "");
+    const measure = String((x as any)?.measure_id ?? "");
+    const hits = stats.comparisons.filter((c) => c.team_id === team && c.measure_id === measure && c.verdict !== "suppressed");
+    for (const c of hits) {
+      Object.assign(c, {
+        verdict: "suppressed",
+        reason: "complementary",
+        team_value: null,
+        baseline_value: null,
+        difference: null,
+        u_statistic: null,
+        p_value: null,
+        effect_size: null,
+        evidence_type: "INSUFFICIENT_DATA",
+        evidence_refs: [],
+      });
+    }
+    if (hits.length) suppression_log.push({ team_id: team, measure_id: measure, rule: "complementary" });
+  }
+
+  return {
+    run_metadata: {
+      comparison_parameters: stats.parameters,
+      teams: teamSizes,
+      ...(r.json ? {} : { note: `The interpreting prompt failed (${r.why}), so confounder notes, hypotheses and the summary are missing; the comparisons themselves were computed in code.` }),
+    },
+    step5_comparisons: stats.comparisons,
+    suppression_log,
+    hypotheses_for_step7: Array.isArray(ai.hypotheses_for_step7) ? ai.hypotheses_for_step7 : [],
+    open_questions: Array.isArray(ai.open_questions) ? ai.open_questions : [],
+    narrative_summary: typeof ai.narrative_summary === "string" ? ai.narrative_summary : "",
+    ...(r.json ? {} : { pipeline_warnings: [`Step 5's interpreting prompt gave no usable JSON: ${r.why}.`] }),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Steps that read earlier outputs (Steps 2, 5–10)
 // ---------------------------------------------------------------------------
 
@@ -1159,7 +1303,8 @@ async function runOnOutputs(ctx: Ctx, def: StepDef): Promise<Json> {
   const inputs = def.inputs
     .map((s) => ({
       step: s,
-      out: ctx.forLater.get(s) ?? { ...(ctx.outputs.get(s) ?? {}), ...(ctx.working.get(s) ?? {}) },
+      // Working sections (Step 4's person-level values) go to Step 5's code only, never to a later prompt.
+      out: ctx.forLater.get(s) ?? ctx.outputs.get(s) ?? {},
     }))
     .filter((x) => Object.keys(x.out).length);
   if (!inputs.length) {
@@ -1181,7 +1326,7 @@ async function runOnOutputs(ctx: Ctx, def: StepDef): Promise<Json> {
       whole,
     ]);
     if (!r.json)
-      throw new AuditRunError(`Step ${def.step} produced no usable output.`);
+      throw new AuditRunError(`Step ${def.step} produced no usable output: ${r.why}, even after asking again.`);
     return r.json;
   }
 
