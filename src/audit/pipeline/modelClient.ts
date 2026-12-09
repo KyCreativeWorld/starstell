@@ -5,7 +5,9 @@
  * - Anthropic: the Anthropic SDK, streamed, with up to 128K output tokens.
  * - OpenAI, Gemini, xAI, Groq, OpenRouter: their OpenAI-style Chat Completions
  *   endpoint, streamed where the platform allows.
- * Rate limits and server errors are retried with backoff.
+ * Rate limits and server errors are retried with backoff. A request that goes
+ * silent (no bytes for several minutes: a dead connection after the computer
+ * slept, a stuck proxy) is given up and retried, instead of waiting forever.
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { detectProvider, type ProviderInfo } from '../../aiProvider';
@@ -71,8 +73,7 @@ export function createModelClient(apiKey: string, model: string): ModelClient {
   const key = apiKey.trim();
 
   if (provider.id === 'anthropic') {
-    const client = new Anthropic({ apiKey: key, dangerouslyAllowBrowser: true, maxRetries: 4 });
-    return { provider, model: chosen, call: (a) => callAnthropic(client, chosen, a) };
+    return { provider, model: chosen, call: (a) => callAnthropic(key, chosen, a) };
   }
   return { provider, model: chosen, call: (a) => callOpenAICompatible(provider, key, chosen, a) };
 }
@@ -81,11 +82,10 @@ export function createModelClient(apiKey: string, model: string): ModelClient {
 // Anthropic
 // ---------------------------------------------------------------------------
 
-async function callAnthropic(
-  client: Anthropic,
-  model: string,
-  { system, blocks, signal, onChars }: CallArgs,
-): Promise<ModelReply> {
+async function callAnthropic(apiKey: string, model: string, { system, blocks, signal, onChars }: CallArgs): Promise<ModelReply> {
+  // Anthropic sends a ping every few seconds while the model thinks, so a few silent minutes means a dead connection.
+  const watch = watchedFetch(ANTHROPIC_IDLE_MS);
+  const client = new Anthropic({ apiKey, dangerouslyAllowBrowser: true, maxRetries: 4, fetch: watch.fetch });
   const stream = client.beta.messages.stream(
     {
       model,
@@ -106,6 +106,7 @@ async function callAnthropic(
     final = await stream.finalMessage();
   } catch (e) {
     if (signal?.aborted) throw e;
+    if (watch.timedOut) throw new TemporaryError(silentMessage('Anthropic', ANTHROPIC_IDLE_MS), 'connection');
     const message = describeAnthropicError(e, model);
     // A dropped connection, or a network error mid-stream (not an API error).
     if (e instanceof Anthropic.APIConnectionError || !(e instanceof Anthropic.APIError)) throw new TemporaryError(message, 'connection');
@@ -144,8 +145,10 @@ async function callOpenAICompatible(
 ): Promise<ModelReply> {
   // OpenAI's JSON mode requires the word "JSON" somewhere in the messages.
   const systemText = format === 'json' && !/json/i.test(system + blocks.join(' ')) ? `${system}\n\nReply with a JSON object.` : system;
+  // These endpoints send nothing while a reasoning model thinks, so the silence allowed is longer.
+  const watch = watchedFetch(CHAT_IDLE_MS);
   const send = (jsonMode: boolean) =>
-    fetch(provider.endpoint!, {
+    watch.fetch(provider.endpoint!, {
       method: 'POST',
       signal,
       headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
@@ -170,6 +173,8 @@ async function callOpenAICompatible(
       res = await send(jsonMode);
     } catch (e) {
       if (signal?.aborted) throw e;
+      // A silent request already waited minutes; the audit's own retry takes it from here.
+      if (watch.timedOut) throw new TemporaryError(silentMessage(provider.label, CHAT_IDLE_MS), 'connection');
       if (attempt < 3) {
         await sleep(2000 * 2 ** attempt, signal);
         continue;
@@ -201,6 +206,7 @@ async function callOpenAICompatible(
     reply = await readChatStream(res!, (n) => onChars?.(n));
   } catch (e) {
     if (signal?.aborted || e instanceof AuditRunError) throw e;
+    if (watch.timedOut) throw new TemporaryError(silentMessage(provider.label, CHAT_IDLE_MS), 'connection');
     throw new TemporaryError(`The connection to ${provider.label} dropped mid-reply.`, 'connection');
   }
   const text = reply.text.trim();
@@ -284,6 +290,86 @@ function describeHttpError(provider: ProviderInfo, status: number, detail: strin
     return `A prompt was too large for the model chosen in Settings (${provider.label}: ${detail}). Use a model with a larger context window.`;
   }
   return `${provider.label} error ${status}: ${detail}`;
+}
+
+// ---------------------------------------------------------------------------
+// Silent-request watchdog
+// ---------------------------------------------------------------------------
+
+const ANTHROPIC_IDLE_MS = 3 * 60_000;
+const CHAT_IDLE_MS = 8 * 60_000;
+
+const silentMessage = (label: string, ms: number) =>
+  `${label} sent nothing for ${Math.round(ms / 60_000)} minutes, so the request was given up.`;
+
+/**
+ * A fetch for one model call that gives up when no bytes arrive for `idleMs`:
+ * while waiting for the response, and between chunks of the streamed reply.
+ * `timedOut` tells a give-up apart from the user pausing the audit. Where the
+ * platform can't stream a response body, only the wait for the response is watched.
+ */
+function watchedFetch(idleMs: number): { fetch: typeof fetch; readonly timedOut: boolean } {
+  let timedOut = false;
+  const watched = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const controller = new AbortController();
+    const outer = init?.signal;
+    let fail: ((e: Error) => void) | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onAbort = () => {
+      clearTimeout(timer);
+      controller.abort(outer?.reason);
+    };
+    if (outer?.aborted) onAbort();
+    else outer?.addEventListener('abort', onAbort);
+    const stop = () => {
+      clearTimeout(timer);
+      outer?.removeEventListener('abort', onAbort);
+    };
+    const arm = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        timedOut = true;
+        // Fails the reply with a plain error (not an abort, which reads as the user pausing), then frees the connection.
+        fail?.(new Error('The request went silent.'));
+        controller.abort();
+      }, idleMs);
+    };
+
+    arm();
+    let res: Response;
+    try {
+      res = await fetch(input, { ...init, signal: controller.signal });
+    } catch (e) {
+      stop();
+      throw e;
+    }
+    if (!res.body || typeof TransformStream === 'undefined') {
+      stop();
+      return res;
+    }
+    arm();
+    const body = res.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        start(c) {
+          fail = (e) => c.error(e);
+        },
+        transform(chunk, c) {
+          arm();
+          c.enqueue(chunk);
+        },
+        flush() {
+          stop();
+        },
+      }),
+    );
+    return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
+  };
+  return {
+    fetch: watched as typeof fetch,
+    get timedOut() {
+      return timedOut;
+    },
+  };
 }
 
 function sleep(ms: number, signal?: AbortSignal): Promise<void> {

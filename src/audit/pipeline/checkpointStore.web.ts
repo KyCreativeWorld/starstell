@@ -2,33 +2,9 @@
  * Web version of checkpointStore: the paused audit is kept in IndexedDB (it can
  * be several MB, too big for localStorage), in the same database as the report PDF.
  */
-const DB_NAME = 'starstell';
-const STORE = 'files';
+import { idbRun as run } from '../../idbFiles';
+
 const KEY = 'audit.checkpoint';
-
-function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = globalThis.indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
-}
-
-async function run<T>(mode: IDBTransactionMode, op: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  const db = await openDb();
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(STORE, mode);
-      const req = op(tx.objectStore(STORE));
-      tx.oncomplete = () => resolve(req.result);
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
-}
 
 export async function readCheckpoint(): Promise<unknown> {
   try {
@@ -38,7 +14,7 @@ export async function readCheckpoint(): Promise<unknown> {
   }
 }
 
-/** Throws if it couldn't be saved. */
+/** Throws if it couldn't be saved (including when IndexedDB doesn't answer in time). */
 export async function writeCheckpoint(value: unknown): Promise<void> {
   await run('readwrite', (s) => s.put(value, KEY));
 }

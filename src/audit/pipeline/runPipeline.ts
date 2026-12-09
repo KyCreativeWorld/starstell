@@ -26,7 +26,7 @@ import {
   type ReadFile,
   type ReadResult,
 } from "../readAuditFiles";
-import { AuditRunError, estimateTokens, type ModelClient } from "./modelClient";
+import { AuditRunError, estimateTokens, type ModelClient, type ModelReply } from "./modelClient";
 import { type ReadabilityStats, simplifyJson } from "../simplify";
 import {
   phaseDocuments,
@@ -316,20 +316,38 @@ async function ask(
   const label = `Phase ${def.phase} · Step ${def.step} · ${part}`;
   let lastText = "";
   for (let attempt = 0; attempt < 2; attempt++) {
-    ctx.progress(`${label}${attempt ? " (retry)" : ""}…`);
-    const reply = await ctx.client.call({
-      system: systemPrompt(def),
-      blocks: [
-        ...phaseDocuments(def.phase),
-        ...blocks,
-        ...(attempt ? [RETRY_NOTE] : []),
-      ],
-      signal: ctx.signal,
-      onChars: (n) =>
-        ctx.progress(
-          `${label}${attempt ? " (retry)" : ""} · ${n ? `${Math.round(n / 1000)}K characters written` : "thinking…"}`,
-        ),
-    });
+    const head = `${label}${attempt ? " (retry)" : ""}`;
+    ctx.progress(`${head}…`);
+    // Reasoning models can think for minutes before writing anything, so the
+    // elapsed time keeps the progress line moving while they do.
+    const started = Date.now();
+    let chars = 0;
+    const show = () => {
+      const secs = Math.floor((Date.now() - started) / 1000);
+      const elapsed = secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, "0")}s`;
+      ctx.progress(
+        `${head} · ${chars ? `${Math.round(chars / 1000)}K characters written` : "thinking…"} (${elapsed})`,
+      );
+    };
+    const ticker = setInterval(show, 1000);
+    let reply: ModelReply;
+    try {
+      reply = await ctx.client.call({
+        system: systemPrompt(def),
+        blocks: [
+          ...phaseDocuments(def.phase),
+          ...blocks,
+          ...(attempt ? [RETRY_NOTE] : []),
+        ],
+        signal: ctx.signal,
+        onChars: (n) => {
+          chars = n;
+          show();
+        },
+      });
+    } finally {
+      clearInterval(ticker);
+    }
     const json =
       reply.json && typeof reply.json === "object" && !Array.isArray(reply.json)
         ? (reply.json as Json)

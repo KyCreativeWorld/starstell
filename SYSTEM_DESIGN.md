@@ -266,7 +266,7 @@ flowchart LR
   - The checkpoint records the setting, so a resumed audit keeps it. Engine audits use no AI, so the setting doesn't apply.
 - **Saving.** After each phase, its outputs and log are passed to `onPhaseComplete`. The screen uploads them to Google Drive or keeps them to download.
 - **Resume.** `checkpoint.ts` saves every AI reply on the device, keyed by a hash of the exact prompt. If the run stops (the app closes, the computer shuts down, or an error occurs), resuming replays the pipeline. Prompts already answered are served from the checkpoint, and only the remaining ones go to the AI. The checkpoint is deleted when the audit finishes or is discarded.
-- **Temporary failures.** A dropped connection or a busy provider pauses the run (`TemporaryError`) and retries. While the device is offline, it waits for the connection to come back. The computer is kept awake during a run (`useRunGuard.ts`, using `expo-keep-awake`).
+- **Temporary failures.** A dropped connection or a busy provider pauses the run (`TemporaryError`) and retries. While the device is offline, it waits for the connection to come back. A request that goes silent is given up and counted as a temporary failure: no bytes for 3 minutes from Anthropic (which pings while thinking), or 8 minutes from the other providers (which send nothing while a reasoning model thinks). The progress line shows the elapsed time while the model thinks. Every IndexedDB operation has a 10-second limit (`src/idbFiles.ts`), so a save that never finishes can't freeze the run. The computer is kept awake during a run (`useRunGuard.ts`, using `expo-keep-awake`).
 
 ### 4.2 Starstell engine (no AI)
 
