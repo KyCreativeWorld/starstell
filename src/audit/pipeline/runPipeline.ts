@@ -39,6 +39,8 @@ import {
 
 /** Estimated tokens of data per prompt. Small enough for most providers' models, with room for the brief and the reply. */
 const DATA_BUDGET = 60_000;
+/** Prompts of one step sent at the same time. Higher is faster, but more likely to hit a provider's rate limit. */
+const PARALLEL_PROMPTS = 4;
 /** CSV/text records per group when records have no work-item key. */
 const UNKEYED_CHUNK = 150;
 
@@ -177,7 +179,10 @@ export async function runAuditPipeline({
         const output = await runStep(ctx, def);
         const split = splitWorking(output);
         const { working } = split;
-        const saved = ctx.simplified ? await checkReadability(ctx, def, split.saved) : split.saved;
+        const saved =
+          ctx.simplified && !RECORD_LEVEL_STEPS.has(def.step)
+            ? await checkReadability(ctx, def, split.saved)
+            : split.saved;
         ctx.outputs.set(def.step, saved);
         ctx.working.set(def.step, working);
         status.status = "done";
@@ -235,6 +240,13 @@ export async function runAuditPipeline({
   }
   return { steps: statuses, files: allFiles, readability: ctx.readability };
 }
+
+/**
+ * Steps whose output is record-by-record data (each person's timeline, each task
+ * record) that no reader sees as written: later steps summarize it. Checking every
+ * entry's wording took more prompts than the step itself, so they are not checked.
+ */
+const RECORD_LEVEL_STEPS = new Set([1, 3]);
 
 /**
  * Simplified report: the AI checks the step's own writing and rewrites what a
@@ -311,13 +323,15 @@ async function ask(
   def: StepDef,
   part: string,
   blocks: string[],
-  opts: { sensitive?: boolean } = {},
+  opts: { sensitive?: boolean; quiet?: boolean } = {},
 ): Promise<{ json: Json | null; cutOff: boolean }> {
   const label = `Phase ${def.phase} · Step ${def.step} · ${part}`;
+  // Quiet: the caller (runBatches) shows one progress line for all the prompts it has running.
+  const progress = opts.quiet ? () => {} : ctx.progress;
   let lastText = "";
   for (let attempt = 0; attempt < 2; attempt++) {
     const head = `${label}${attempt ? " (retry)" : ""}`;
-    ctx.progress(`${head}…`);
+    progress(`${head}…`);
     // Reasoning models can think for minutes before writing anything, so the
     // elapsed time keeps the progress line moving while they do.
     const started = Date.now();
@@ -325,11 +339,11 @@ async function ask(
     const show = () => {
       const secs = Math.floor((Date.now() - started) / 1000);
       const elapsed = secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, "0")}s`;
-      ctx.progress(
+      progress(
         `${head} · ${chars ? `${Math.round(chars / 1000)}K characters written` : "thinking…"} (${elapsed})`,
       );
     };
-    const ticker = setInterval(show, 1000);
+    const ticker = opts.quiet ? undefined : setInterval(show, 1000);
     let reply: ModelReply;
     try {
       reply = await ctx.client.call({
@@ -409,33 +423,78 @@ async function runBatches<T extends Unit>(
   units: T[],
   build: (batch: T[], index: number, total: number) => string[],
 ): Promise<Json> {
-  const queue = pack(units);
-  const results: Json[] = [];
+  const batches = pack(units);
+  const total = batches.length;
+  // Results stay in batch order, so the merged output (and each prompt's text, which
+  // resume matches on) is the same however the parallel prompts finish.
+  const results: (Json[] | null)[] = batches.map(() => null);
   let sent = 0;
   let failed = 0;
-  while (queue.length) {
-    const batch = queue.shift()!;
-    sent++;
-    const total = sent + queue.length;
-    const r = await ask(
-      ctx,
-      def,
-      `prompt ${sent} of ${total}`,
-      build(batch, sent, total),
+  let done = 0;
+  let running = 0;
+
+  // One progress line for the whole step while several prompts run at once.
+  const started = Date.now();
+  const show = () => {
+    const secs = Math.floor((Date.now() - started) / 1000);
+    const elapsed = secs < 60 ? `${secs}s` : `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, "0")}s`;
+    ctx.progress(
+      `Phase ${def.phase} · Step ${def.step} · ${done} of ${total} prompts done` +
+        `${running ? `, ${running} running` : ""} (${elapsed})`,
     );
+  };
+  const quiet = total > 1;
+
+  // A reply cut off at the length limit is retried as two smaller halves, one after the other.
+  const runOne = async (batch: T[], i: number, part: string): Promise<Json[]> => {
+    sent++;
+    const r = await ask(ctx, def, part, build(batch, i + 1, total), { quiet });
     if (r.cutOff && batch.length > 1) {
       const mid = Math.ceil(batch.length / 2);
-      queue.unshift(batch.slice(0, mid), batch.slice(mid));
-      continue;
+      return [
+        ...(await runOne(batch.slice(0, mid), i, `${part}, half 1 of 2`)),
+        ...(await runOne(batch.slice(mid), i, `${part}, half 2 of 2`)),
+      ];
     }
-    if (r.json) results.push(r.json);
-    else failed++;
+    if (r.json) return [r.json];
+    failed++;
+    return [];
+  };
+
+  let next = 0;
+  // Once one prompt fails for good, the others finish the prompt they are on and start no more.
+  let stopped = false;
+  const worker = async () => {
+    while (next < total && !stopped) {
+      if (ctx.signal?.aborted) throw new DOMException("Aborted", "AbortError");
+      const i = next++;
+      running++;
+      if (quiet) show();
+      try {
+        results[i] = await runOne(batches[i], i, `prompt ${i + 1} of ${total}`);
+      } catch (e) {
+        stopped = true;
+        throw e;
+      } finally {
+        running--;
+        done++;
+        if (quiet) show();
+      }
+    }
+  };
+  const ticker = quiet ? setInterval(show, 1000) : undefined;
+  try {
+    await Promise.all(Array.from({ length: Math.min(PARALLEL_PROMPTS, total) }, worker));
+  } finally {
+    clearInterval(ticker);
   }
-  if (!results.length)
+
+  const ok = results.flatMap((r) => r ?? []);
+  if (!ok.length)
     throw new AuditRunError(
       `Step ${def.step} produced no usable output (${failed} prompt(s) failed).`,
     );
-  const merged = mergeResults(results);
+  const merged = mergeResults(ok);
   if (failed)
     merged.pipeline_warnings = [
       `${failed} of ${sent} prompts in this step gave no usable JSON; their raw replies are saved.`,

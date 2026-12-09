@@ -25,6 +25,8 @@ export const SIMPLE_READER = `Write for a college student who has never worked i
 export const SIMPLE_MIN_WORDS = 6;
 /** Estimated tokens of text per check prompt. */
 const CHECK_BUDGET = 12_000;
+/** Readability-check prompts sent at the same time. */
+const PARALLEL_CHECKS = 4;
 
 /** Keys whose values are identifiers or values that later steps match on, never prose. */
 const SKIP_KEY =
@@ -136,7 +138,15 @@ async function checkTexts(
   });
   if (cur.length) batches.push(cur);
 
-  for (const [b, batch] of batches.entries()) {
+  // Up to PARALLEL_CHECKS batches at once; each batch's results go to its own texts, so order doesn't matter.
+  let next = 0;
+  const checkNext = async () => {
+    while (next < batches.length) {
+      const b = next++;
+      await checkBatch(b, batches[b]);
+    }
+  };
+  const checkBatch = async (b: number, batch: number[]) => {
     const label = `${opts.label ?? opts.scope} · readability check${batches.length > 1 ? ` ${b + 1} of ${batches.length}` : ''}`;
     opts.onProgress?.(`${label}…`);
     const reply = await client.call({
@@ -157,7 +167,7 @@ async function checkTexts(
     opts.onReply?.(reply, Array.isArray(checks));
     if (!Array.isArray(checks)) {
       stats.unchecked += batch.length;
-      continue;
+      return;
     }
     const seen = new Set<number>();
     for (const c of checks as { i?: unknown; ok?: unknown; rewrite?: unknown }[]) {
@@ -175,7 +185,8 @@ async function checkTexts(
       }
     }
     stats.unchecked += batch.length - seen.size;
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(PARALLEL_CHECKS, batches.length) }, checkNext));
   return { rewrites, stats };
 }
 

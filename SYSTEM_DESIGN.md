@@ -243,7 +243,7 @@ flowchart LR
     class S2,S6 skipped
 ```
 
-- **Batching.** Data is split into batches of about 60,000 tokens. Each batch goes in its own prompt, and the code merges the replies. A reply cut off at the length limit is retried as two smaller batches.
+- **Batching.** Data is split into batches of about 60,000 tokens. Each batch goes in its own prompt, and the code merges the replies. A reply cut off at the length limit is retried as two smaller batches. A step's batches are sent 4 at a time (`PARALLEL_PROMPTS`). Their results are merged in batch order, so the output and each prompt's text (which resume matches on) don't depend on which reply arrives first. If one prompt fails for good, the others finish the prompt they're on and start no more. The progress line then shows "N of M prompts done, K running".
 - **Step strategies:**
   - *Timelines* (Step 1): first a field map, then identity resolution, then one prompt per batch of people.
   - *Tasks* (Step 3): records grouped by work item.
@@ -260,6 +260,7 @@ flowchart LR
   - *Step 10* writes the finished report in the app's own JSON layout (`reportFromJson`), using only figures from Steps 5–9, plus a team scorecard.
 - **Team timelines.** After the results report is mapped, `buildTeamTimelines.ts` reads Step 1's saved output (calendar events with start and end) and Step 4's `time_allocation` (hours by task type, including Unclassified and unbooked). It computes per-team calendar load by half hour and allocation shares, and attaches them to the Report as `timelines`. Code does this, not the AI. Only team totals are kept, and teams under 5 people are left out.
 - **Simplified report** (an on/off setting on the full and demo audit forms, `simplify.ts`). After each step, a second prompt asks the AI to check the step's own writing and rewrite anything a college student without a business background couldn't follow on first read. Then the mapped `Report`'s text gets the same check.
+  - Steps 1 and 3 aren't checked (`RECORD_LEVEL_STEPS`). Their output is record-by-record data (timelines, task records) that later steps summarize, and checking every entry took more prompts than the step itself. Check prompts run 4 at a time.
   - Only prose is sent: strings of 6 or more words. IDs, names, categories, dates, numbers and `working_*` sections are never sent or changed, so later steps read the same structure.
   - Code, not the AI, decides whether a rewrite is used (`keepsFacts`). It must keep every number, evidence handle, `[name]` placeholder, option letter and phrase the app reads back (such as "Estimate basis:"), and add none. Otherwise the original text stays. If a check fails, the step keeps its output as written.
   - What changed is counted per step in the phase log (`readability_checks`) and summed on the results screen. The report's `AuditRunInfo.simplified` marks it, and History shows a "Simplified" badge.
