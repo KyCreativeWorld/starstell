@@ -27,6 +27,8 @@ import { driveFolderId, googleDriveConfigured } from '../audit/googleConfig';
 import { useAiConfig } from '../settings/AiConfigContext';
 import { useSimplifiedReport } from '../settings/simplifiedReport';
 import { SimplifiedToggle } from '../audit/ui/SimplifiedToggle';
+import { EngineLimitsCard } from '../audit/ui/EngineLimitsCard';
+import { Segmented } from '../components/Segmented';
 import { describeStats, type ReadabilityStats, simplifyReport } from '../audit/simplify';
 import { useDataFolder } from '../settings/DataFolderContext';
 import { useReport } from '../report/ReportContext';
@@ -39,6 +41,8 @@ import { auditResultsMarkdown } from '../audit/resultsReport';
 import { downloadMarkdown, markdownFiles, rememberReportPdf, reportBaseName } from '../report/exportReport';
 import { reportToMarkdown } from '../report/reportMarkdown';
 import { importReport } from '../report/importReport';
+import { reportFromJson } from '../report/mapReportJson';
+import type { Report } from '../report/types';
 import { ReportParseError } from '../report/parseReport';
 import { buildTeamTimelines, stepOutput } from '../timelines/buildTeamTimelines';
 import {
@@ -124,6 +128,15 @@ export function NewAuditScreen({
   const { registerFiles } = useEvidence();
   /** The folder holds a normalized company export, so the on-device engine can run it. */
   const engineFiles = useMemo(() => (folder ? findEngineFiles(folder.files) : null), [folder]);
+  // AI audit or Starstell engine. The engine needs its prepared export in the folder.
+  const [method, setMethod] = useState<'ai' | 'engine'>('ai');
+  const useEngine = method === 'engine';
+  /** Files in the folder the engine won't read. */
+  const ignoredByEngine = useMemo(() => {
+    if (!folder || !engineFiles) return 0;
+    const used = new Set(Object.values(engineFiles).map((f) => f!.path));
+    return folder.files.filter((f) => !used.has(f.path) && !f.name.startsWith('.') && !f.path.includes('__MACOSX')).length;
+  }, [folder, engineFiles]);
 
   // Results go to the Drive data folder from Settings when Drive is set up and the link is a Drive folder.
   const driveTarget = driveAvailable && googleDriveConfigured() && driveFolderId(folderUrl) ? folderUrl : null;
@@ -194,7 +207,11 @@ export function NewAuditScreen({
     // A resumed audit keeps the setting it started with.
     const simplified = resume ? !!resume.simplified : simplifiedSetting;
     const readability: ReadabilityStats[] = [];
-    if (engineFiles && !resume) {
+    if (useEngine && !resume) {
+      if (!engineFiles) {
+        setStatus({ kind: 'error', message: 'This folder has no Starstell engine data. Choose a folder with it, or switch to AI audit.' });
+        return;
+      }
       await runEngineAudit(auditName);
       return;
     }
@@ -336,38 +353,60 @@ export function NewAuditScreen({
       try {
         setProgress({ message: 'Writing the report…' });
         await savePhase(run.phases[run.phases.length - 1].phase, markdownFiles(markdown, title), 'report');
-        if (estimateTokens(markdown.length) > 60_000) {
-          run.reportNote = 'The results are too long to map into the Report tab; download the report instead.';
-        } else {
-          const imported = await importReport(
-            { kind: 'markdown', text: markdown, fileName: `${title}.md` },
-            { client, onProgress: (message) => setProgress({ message }) },
-          );
-          // Saved with the report: the run's steps, and the file records it cites (for Evidence and Evaluation).
-          // Simplified report: one more check, of the report's own text, after the AI mapped it.
+        // Step 10 writes the report in the app's own layout: use it as it is, with no extra AI call.
+        // Without it (Step 10 skipped or unreadable), the AI maps the whole results report instead.
+        const phaseFiles = run.phases.flatMap((p) => p.files);
+        let report: Report | null = null;
+        const fromStep10 = stepOutput(phaseFiles, 10)?.report;
+        if (fromStep10) {
+          try {
+            report = reportFromJson(fromStep10, `${title}.md`);
+            report.client ??= auditName;
+            report.reportDate ??= new Date().toISOString().slice(0, 10);
+          } catch {
+            report = null;
+          }
+        }
+        const mappedFromResults = !report;
+        if (!report) {
+          if (estimateTokens(markdown.length) > 60_000) {
+            run.reportNote = 'The results are too long to map into the Report tab; download the report instead.';
+          } else {
+            report = (
+              await importReport(
+                { kind: 'markdown', text: markdown, fileName: `${title}.md` },
+                { client, onProgress: (message) => setProgress({ message }) },
+              )
+            ).report;
+          }
+        }
+        if (report) {
+          // Simplified report: one more check, of the report's own text.
           if (simplified) {
-            const checked = await simplifyReport(client, imported.report, {
+            const checked = await simplifyReport(client, report, {
               onProgress: (message) => setProgress({ message }),
             });
-            imported.report = checked.value;
+            report = checked.value;
             readability.push(checked.stats);
           }
-          imported.report.audit = buildRunInfo({
+          // Saved with the report: the run's steps, and the file records it cites (for Evidence and Evaluation).
+          report.audit = buildRunInfo({
             kind: 'full',
             name: auditName,
             startedAt,
             model: savedAi.model.trim() || undefined,
             steps: run.steps.map((s) => ({ phase: s.phase, step: s.step, title: s.title, status: s.status, detail: s.reason })),
             data: readData,
-            citedIn: [markdown, ...run.phases.flatMap((p) => p.files.map((f) => (typeof f.content === 'string' ? f.content : '')))],
+            citedIn: [markdown, ...phaseFiles.map((f) => (typeof f.content === 'string' ? f.content : ''))],
           });
           // Team timelines, from Step 1's calendar layer and Step 4's hours by task type.
-          const phaseFiles = run.phases.flatMap((p) => p.files);
           const timelines = buildTeamTimelines(stepOutput(phaseFiles, 1), stepOutput(phaseFiles, 4));
-          if (timelines) imported.report.timelines = timelines;
-          if (simplified) imported.report.audit.simplified = true;
-          setReport(imported.report);
-          run.loadedReport = `Loaded into the Report tab: ${imported.report.bottlenecks.length} bottlenecks across ${imported.report.teams.length} teams.`;
+          if (timelines) report.timelines = timelines;
+          if (simplified) report.audit.simplified = true;
+          // importReport keeps a PDF of the results for the PDF view; a report from Step 10 gets one made from it.
+          if (!mappedFromResults) await rememberReportPdf(report);
+          setReport(report);
+          run.loadedReport = `Loaded into the Report tab: ${report.bottlenecks.length} bottlenecks across ${report.teams.length} teams.`;
         }
       } catch (e) {
         run.reportNote =
@@ -512,7 +551,7 @@ export function NewAuditScreen({
   const totalSize = folder?.files.reduce((sum, f) => sum + f.size, 0) ?? 0;
   const truncated = (folder?.files.length ?? 0) >= MAX_AUDIT_FILES;
 
-  const engineRun = !!engineFiles;
+  const engineRun = useEngine;
   const liveRows = running && !engineRun ? liveStepRows(progress.message) : null;
   const finishedRows = finished?.steps.map(rowFromStatus) ?? [];
   const finishedCounted = finished?.steps.filter((s) => s.status !== 'skipped') ?? [];
@@ -530,9 +569,38 @@ export function NewAuditScreen({
         placeholder="e.g. Q3 operations review"
         autoCapitalize="sentences"
       />
+      <View style={styles.methodRow}>
+        <Text style={[styles.methodLabel, { color: c.text }]}>Run with</Text>
+        <Segmented
+          label="Run the audit with"
+          options={[
+            { key: 'ai', label: 'AI audit' },
+            { key: 'engine', label: 'Starstell engine' },
+          ]}
+          value={method}
+          onChange={(m) => {
+            setMethod(m);
+            setStatus(null);
+          }}
+          disabled={running}
+        />
+      </View>
+      {useEngine ? (
+        <EngineLimitsCard
+          status={
+            !folder
+              ? null
+              : !engineFiles
+                ? { tone: 'warn', text: 'The chosen folder has no engine data, so the engine can’t run on it. Switch to AI audit, or choose a folder with the files above.' }
+                : ignoredByEngine
+                  ? { tone: 'warn', text: `Engine data found. ${ignoredByEngine} other ${ignoredByEngine === 1 ? 'file' : 'files'} in this folder will be ignored.` }
+                  : { tone: 'ok', text: 'Engine data found in the chosen folder.' }
+          }
+        />
+      ) : null}
       <SimplifiedToggle
-        disabled={!!engineFiles || running}
-        note={engineFiles ? 'Not used for Starstell engine data: that audit runs on this device without AI.' : undefined}
+        disabled={useEngine || running}
+        note={useEngine ? 'Not used by the Starstell engine: it runs on this device without AI.' : undefined}
       />
     </StepCard>
   );
@@ -578,12 +646,12 @@ export function NewAuditScreen({
             ) : null}
           </View>
 
-          {engineFiles ? (
+          {engineFiles && !useEngine ? (
             <View style={[styles.engineNote, { borderColor: c.primary }]}>
               <Text style={[styles.engineNoteTitle, { color: c.text }]}>Starstell engine data found</Text>
               <Text style={[styles.meta, { color: c.mutedText }]}>
-                This folder has {Object.keys(engineFiles).sort().join(', ')}. The audit is computed on this device with no AI model,
-                and the results load into Dashboard, Bottlenecks and Solutions, replacing the current report.
+                This folder has {Object.keys(engineFiles).sort().join(', ')}. The AI audit reads every file. To compute the audit from
+                these files on this device instead, choose Starstell engine in step 1.
               </Text>
             </View>
           ) : null}
@@ -607,8 +675,8 @@ export function NewAuditScreen({
       n={3}
       title="Run"
       subtitle={
-        engineFiles
-          ? 'Runs the Starstell engine on this device. No AI key is needed.'
+        useEngine
+          ? 'Runs the Starstell engine on this device. No AI key is needed. The result replaces the current report.'
           : driveTarget
             ? 'Runs every step that has a prompt, one at a time, and saves to a new folder in your Google Drive data folder after each phase.'
             : canDownload
@@ -631,7 +699,11 @@ export function NewAuditScreen({
           <GlassButton label="Pause" variant="ghost" onPress={cancel} accessibilityLabel="Pause the audit. You can resume it later." />
         )
       ) : (
-        <GlassButton label={paused ? 'Start a new audit' : 'Start audit'} onPress={() => start()} disabled={!folder} />
+        <GlassButton
+          label={paused ? 'Start a new audit' : 'Start audit'}
+          onPress={() => start()}
+          disabled={!folder || (useEngine && !engineFiles)}
+        />
       )}
       {paused && !running && folder ? (
         <Text style={[styles.hint, { color: c.mutedText }]}>Starting a new audit replaces the paused one.</Text>
@@ -934,5 +1006,7 @@ const styles = StyleSheet.create({
   resultActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 6 },
   action: { flexGrow: 1, flexBasis: 180 },
   engineNote: { borderWidth: 1, borderRadius: 12, padding: 12, gap: 4, marginBottom: 14 },
+  methodRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginTop: 4 },
+  methodLabel: { fontFamily: fonts.body, fontSize: 14, fontWeight: '700' },
   engineNoteTitle: { fontFamily: fonts.body, fontSize: 14, fontWeight: '700' },
 });

@@ -1,0 +1,7 @@
+STEP 9: FIXES
+
+Do Step 9 (the whole brief), using the Step 7 and Step 8 outputs provided.
+Step 10 writes the report later, in a separate prompt, using your output.
+
+Return a JSON object with the sections from Section 5: fixes, plan_totals,
+caveats, open_questions, narrative_summary.

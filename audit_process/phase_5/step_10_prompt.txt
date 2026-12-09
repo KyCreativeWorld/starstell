@@ -1,0 +1,8 @@
+STEP 10: REPORT AND SCORECARD
+
+Do Step 10 (the whole brief), using the Step 5, 7, 8 and 9 outputs provided.
+This is the last step: the app shows your report object to the client as it
+is.
+
+Return a JSON object with the sections from Section 5: report, scorecard,
+data_quality, narrative_summary.

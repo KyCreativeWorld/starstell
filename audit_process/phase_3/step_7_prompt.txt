@@ -1,0 +1,14 @@
+STEP 7: FIND THE BOTTLENECKS
+
+Do Step 7 only (Sections 1 to 3 of the brief), using the Step 4 and Step 5
+outputs provided. Step 8 prices the bottlenecks later, in a separate prompt,
+using your output.
+
+Run every rule in Section 3 for every team in scope. For each team and rule,
+record exactly one of: a bottleneck (the rule triggered), a not_triggered
+entry, or a not_run entry. Use working_person_values only to count people and
+add up hours; never copy it or any person-level value into your output.
+
+Return a JSON object with the Step 7 sections from Section 5: run_metadata,
+teams, bottlenecks, not_triggered, not_run, suppression_log, open_questions,
+narrative_summary.

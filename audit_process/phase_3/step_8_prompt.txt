@@ -1,0 +1,13 @@
+STEP 8: WHAT EACH BOTTLENECK COSTS
+
+Do Step 8 only (Section 4 of the brief), using the Step 7 output provided. The
+Step 4 output is included for the capacity assumption and any role, grade,
+loaded-cost or bill-rate fields in its field map.
+
+Price the bottlenecks exactly as Step 7 found them: do not add, remove, merge
+or change any bottleneck or its hours. Price only those with priced set to
+true; list the others under not_priced with Step 7's reason.
+
+Return a JSON object with the Step 8 sections from Section 5: rates_used,
+costs, billing_at_risk, not_priced, totals, caveats, open_questions,
+narrative_summary.

@@ -205,7 +205,7 @@ These modules act as the backend. They have no UI of their own; screens call the
 | Service | Main modules | Input → output | Uses AI? |
 |---|---|---|---|
 | **Report import** | `report/importReport.ts`, `report/parseReport.ts`, `report/pdf/pdfDocument.ts`, `pdfLayout.ts`, `pdfStructure.ts`, `report/markdown/markdown.ts`, `report/mapReportJson.ts` | Report PDF or Markdown → `Report` | Only for reports not in the Starstell layout |
-| **Full AI audit** | `audit/readAuditFiles.ts`, `audit/pipeline/runPipeline.ts`, `steps.ts`, `modelClient.ts`, `checkpoint.ts`, `audit/resultsReport.ts` | Folder of workplace data → step outputs (JSON), results report → `Report` | Yes, many prompts (plus a readability check per step with Simplified report) |
+| **Full AI audit** | `audit/readAuditFiles.ts`, `audit/pipeline/runPipeline.ts`, `steps.ts`, `modelClient.ts`, `checkpoint.ts`, `audit/resultsReport.ts` | Folder of workplace data → step outputs (JSON) → Step 10's report → `Report` (the AI maps the results report instead only when Step 10 didn't produce one) | Yes, many prompts (plus a readability check per step with Simplified report) |
 | **Demo audit** | `audit/demo/runDemo.ts`, `trimToBudget.ts`, `dates.ts` | Small data sample → Markdown report with company-wide estimates → `Report` | Yes, one main prompt (plus a readability check with Simplified report) |
 | **Starstell engine** | `engine/detect.ts`, `ingest.ts`, `process.ts`, `solutions.ts`, `licenses.ts`, `stats.ts`, `runEngine.ts`, `toReport.ts` | Normalized company export → computed metrics, ROI, decisions → `Report` | No |
 | **Report export** | `report/reportMarkdown.ts`, `report/pdf/writePdf.ts`, `report/exportReport.ts`, `audit/download.ts` | `Report` → PDF or Markdown: a one-page CFO brief, the issues in plain language, then an appendix of full tables that lets the file be re-imported | No |
@@ -219,7 +219,7 @@ These modules act as the backend. They have no UI of their own; screens call the
 
 The pipeline defines ten consulting steps in five phases (`steps.ts`) and runs them **one prompt at a time**. Every prompt is a fresh request; no conversation carries over between them.
 
-A step runs only if its prompt file exists in `audit_process/`. **Today only Steps 1, 3, 4 and 5 have prompts**, so a full audit runs those four and skips Step 2 and Steps 6–10 (shown dashed below). Adding a step's prompt file turns it on with no code change.
+A step runs only if its prompt file exists in `audit_process/`. **Today Steps 1, 3, 4, 5, 7, 8, 9 and 10 have prompts**, so a full audit skips only Step 2 (skills) and Step 6 (customer-journey stages), shown dashed below. Adding a step's prompt file turns it on with no code change. Each phase folder holds a phase prompt (`pN_prompt.txt`), one prompt per step, and an Analysis Brief with the rules; the pay-rate, fix-cost and scorecard tables in the Phase 3–5 briefs are copied from `demo_audit.md`, so a change to one should be made in both.
 
 ```mermaid
 flowchart LR
@@ -240,7 +240,7 @@ flowchart LR
     end
     P1 --> P2 --> P3 --> P4 --> P5
     classDef skipped stroke-dasharray: 5 5,color:#888
-    class S2,S6,S7,S8,S9,S10 skipped
+    class S2,S6 skipped
 ```
 
 - **Batching.** Data is split into batches of about 60,000 tokens. Each batch goes in its own prompt, and the code merges the replies. A reply cut off at the length limit is retried as two smaller batches.
@@ -253,6 +253,11 @@ flowchart LR
   - The model's notes from the field map and its identity-review reasons get the same replacement. The reasons also have any single word of a name replaced with `[name]`.
   - File names in the outputs and logs have name words replaced with `[name]`. If Step 1 stops before identities are known, files are listed by ID and type only.
   - An unreadable reply to the field-map or identity prompt is replaced by a note; its text is never saved.
+- **Phases 3–5.**
+  - *Step 7* applies fixed rules to the Phase 2 measures: unbooked time, status meetings, timesheet friction, waiting, repeated work, broken-up days, and clear differences from the rest of the company. Each rule has a threshold, and only hours above an allowance count. Each bottleneck's ID is its rule and team (`B2:T3`), so entries repeated by split prompts can be recognized.
+  - *Step 8* prices those hours with the BLS rate library, in low, base and high cases. Billing at risk is kept apart from the costs, and waiting time and switching counts are reported but not priced.
+  - *Step 9* offers process, AI and training fixes. AI options are gated on data quality and on judgment-heavy work. It uses conservative savings shares, the fix-cost library, payback, and a three-year value with a 45/85/100% adoption ramp.
+  - *Step 10* writes the finished report in the app's own JSON layout (`reportFromJson`), using only figures from Steps 5–9, plus a team scorecard.
 - **Team timelines.** After the results report is mapped, `buildTeamTimelines.ts` reads Step 1's saved output (calendar events with start and end) and Step 4's `time_allocation` (hours by task type, including Unclassified and unbooked). It computes per-team calendar load by half hour and allocation shares, and attaches them to the Report as `timelines`. Code does this, not the AI. Only team totals are kept, and teams under 5 people are left out.
 - **Simplified report** (an on/off setting on the full and demo audit forms, `simplify.ts`). After each step, a second prompt asks the AI to check the step's own writing and rewrite anything a college student without a business background couldn't follow on first read. Then the mapped `Report`'s text gets the same check.
   - Only prose is sent: strings of 6 or more words. IDs, names, categories, dates, numbers and `working_*` sections are never sent or changed, so later steps read the same structure.
@@ -265,7 +270,7 @@ flowchart LR
 
 ### 4.2 Starstell engine (no AI)
 
-When the chosen folder contains a normalized company export, the audit runs on the device with no AI. The export is `policy.json`, `employees.csv`, `events.jsonl` or `events.csv`, and optionally `identities.csv`, `licenses.csv` and `catalog.json`.
+The full audit form has a **Run with** toggle: *AI audit* (the default) or *Starstell engine*. The engine runs on the device with no AI, and needs a normalized company export in the chosen folder: `policy.json`, `employees.csv`, `events.jsonl` or `events.csv`, and optionally `identities.csv`, `licenses.csv` and `catalog.json`. It reads only those files. When the engine is chosen, a card (`EngineLimitsCard`) lists what it can't do, and says whether the folder has engine data and how many other files it will ignore. Start is disabled if the folder has no engine data. When the AI audit is chosen and the folder also has engine data, a note says the engine is available.
 
 ```mermaid
 flowchart LR
@@ -435,9 +440,14 @@ sequenceDiagram
     end
     NA->>NA: write results report (Markdown + PDF)
     NA->>DR: upload report
-    NA->>IR: map results report
-    IR->>AI: map to Report JSON
-    IR-->>NA: Report + run info (cited records)
+    alt Step 10 produced a report
+        NA->>NA: reportFromJson(Step 10 report), PDF made from it
+    else No usable Step 10 report
+        NA->>IR: map results report
+        IR->>AI: map to Report JSON
+        IR-->>NA: Report
+    end
+    NA->>NA: add run info (cited records)
     opt Simplified report
         NA->>AI: the Report's text fields (readability check)
     end
@@ -487,7 +497,7 @@ sequenceDiagram
     participant DR as Google Drive
     participant RC as ReportContext
 
-    U->>NA: Choose folder containing policy.json and the other export files
+    U->>NA: Run with: Starstell engine; choose folder with policy.json and the other export files
     NA->>EN: findEngineFiles, readEngineFiles, runEngine
     EN-->>NA: EngineResult
     NA->>NA: engineResultToReport, write PDF + Markdown
@@ -542,7 +552,7 @@ Common behavior (`modelClient.ts`):
 |---|---|
 | Audit step prompts: phase brief, step instructions, data batch (names replaced by person IDs after Step 1) | Full audit |
 | Demo prompt and sample data; date-column question | Demo audit |
-| Report text plus the JSON schema | Importing a report in another layout; after an audit |
+| Report text plus the JSON schema | Importing a report in another layout; after a full audit only if Step 10 produced no report; after a demo audit |
 | Prose from step outputs (name words replaced by `[name]`) or from the report, for a plain-language check | Full or demo audit with Simplified report |
 | Chat messages | Chat |
 

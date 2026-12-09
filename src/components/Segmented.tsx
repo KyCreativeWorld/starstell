@@ -9,12 +9,14 @@ export function Segmented<T extends string>({
   value,
   onChange,
   label,
+  disabled,
 }: {
   options: { key: T; label: string }[];
   value: T;
   onChange: (key: T) => void;
   /** Read out by screen readers for the group. */
   label: string;
+  disabled?: boolean;
 }) {
   const { theme } = useTheme();
   const c = theme.colors;
@@ -26,11 +28,12 @@ export function Segmented<T extends string>({
           <Pressable
             key={o.key}
             onPress={() => onChange(o.key)}
+            disabled={disabled}
             accessibilityRole="radio"
-            accessibilityState={{ checked: on }}
+            accessibilityState={{ checked: on, disabled }}
             style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [
               styles.item,
-              { backgroundColor: on ? c.buttonBg : 'transparent', opacity: !on && hovered ? 0.75 : 1 },
+              { backgroundColor: on ? c.buttonBg : 'transparent', opacity: disabled ? 0.55 : !on && hovered ? 0.75 : 1 },
             ]}
           >
             <Text style={[styles.text, { color: on ? c.buttonText : c.text }]}>{o.label}</Text>
