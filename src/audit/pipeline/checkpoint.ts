@@ -195,9 +195,9 @@ export function resumableClient(
           if (++retries > MAX_TEMPORARY_RETRIES) throw e;
           const seconds = Math.min(60, 5 * 2 ** (retries - 1));
           opts.onWaiting(
-            e.kind === 'connection'
-              ? `Lost the connection to ${client.provider.label}. Trying again in ${seconds} seconds…`
-              : `${client.provider.label} is busy. Trying again in ${seconds} seconds…`,
+            // The reason says which side the problem is on: the request going silent, the reply cut off, or the network.
+            `${e.kind === 'connection' ? `Lost the connection to ${client.provider.label}` : `${client.provider.label} is busy`}: ` +
+              `${e.message.replace(/\s+$/, '')} Trying again in ${seconds} seconds (attempt ${retries + 1} of ${MAX_TEMPORARY_RETRIES + 1})…`,
           );
           await wait(seconds * 1000, args.signal);
         }

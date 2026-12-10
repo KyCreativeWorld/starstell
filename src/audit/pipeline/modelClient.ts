@@ -207,7 +207,10 @@ async function callOpenAICompatible(
   } catch (e) {
     if (signal?.aborted || e instanceof AuditRunError) throw e;
     if (watch.timedOut) throw new TemporaryError(silentMessage(provider.label, CHAT_IDLE_MS), 'connection');
-    throw new TemporaryError(`The connection to ${provider.label} dropped mid-reply.`, 'connection');
+    throw new TemporaryError(
+      `The connection to ${provider.label} closed partway through the reply, from its server or from the network in between.`,
+      'connection',
+    );
   }
   const text = reply.text.trim();
   if (!text && reply.refusal) throw new AuditRunError(`The model declined to process this data: ${reply.refusal}`);
@@ -300,7 +303,8 @@ const ANTHROPIC_IDLE_MS = 3 * 60_000;
 const CHAT_IDLE_MS = 8 * 60_000;
 
 const silentMessage = (label: string, ms: number) =>
-  `${label} sent nothing for ${Math.round(ms / 60_000)} minutes, so the request was given up.`;
+  `${label} sent nothing for ${Math.round(ms / 60_000)} minutes, so the app gave up on the request ` +
+  '(the model may have been thinking for too long, or the request stalled on its side).';
 
 /**
  * A fetch for one model call that gives up when no bytes arrive for `idleMs`:
