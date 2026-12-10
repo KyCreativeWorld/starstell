@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { fonts } from '../theme/themes';
+import { fonts, SQUARE } from '../theme/themes';
 import { GlassCard } from '../components/Glass';
 import { formatMoney } from '../report/format';
 import type { SolutionRow } from '../report/solutions';
@@ -40,7 +40,7 @@ export function RoadmapCard({
       {rows.length ? (
         <View style={styles.cols}>
           {phases.map((p) => (
-            <View key={p.key} style={[styles.col, { backgroundColor: c.inputBg, borderColor: c.inputBorder }]}>
+            <View key={p.key} style={[styles.col, theme.signature && SQUARE, { backgroundColor: c.inputBg, borderColor: c.inputBorder }]}>
               <Text style={[styles.colTitle, { color: p.key === 'unknown' || p.key === 'later' ? c.mutedText : c.primary }]}>
                 {p.label}
               </Text>
@@ -53,6 +53,7 @@ export function RoadmapCard({
                     accessibilityLabel={`Show ${row.option.name}`}
                     style={({ hovered, pressed }: { pressed: boolean; hovered?: boolean }) => [
                       styles.item,
+                      theme.signature && SQUARE,
                       { borderColor: c.glassBorder, backgroundColor: c.panel, opacity: pressed ? 0.7 : hovered ? 0.85 : 1 },
                     ]}
                   >

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
+import { useListStyle } from './ui/listStyle';
 import { fonts } from '../theme/themes';
 import { formatCount, formatHours, formatMoney } from '../report/format';
 import type { Bottleneck, Report, SolutionOption } from '../report/types';
@@ -137,6 +138,7 @@ function BottleneckDetail({
   onSelectTeam: (teamId: string, bottleneckId?: string) => void;
 }) {
   const { theme } = useTheme();
+  const list = useListStyle();
   const c = theme.colors;
   const others = b.teamIds
     .filter((id) => id !== teamId)
@@ -204,8 +206,8 @@ function BottleneckDetail({
         <>
           <SubTitle>Root causes</SubTitle>
           {b.rootCauses.map((r, i) => (
-            <View key={i} style={styles.bulletRow}>
-              <Text style={[styles.bullet, { color: c.primary }]}>✦</Text>
+            <View key={i} style={[styles.bulletRow, list.row(i, b.rootCauses.length)]}>
+              <Text style={[styles.bullet, { color: list.markerColor ?? c.primary }]}>{list.marker}</Text>
               <Text style={[styles.body, styles.flex, { color: c.text }]}>{r}</Text>
             </View>
           ))}

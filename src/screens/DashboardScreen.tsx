@@ -214,7 +214,7 @@ export function DashboardScreen({ onNavigate, onFullAudit }: { onNavigate: (tab:
   if (loaded && !report) {
     return (
       <ScrollView contentContainerStyle={styles.scroll}>
-        <PageHeader title="Dashboard" subtitle="Key numbers from your report, at a glance." />
+        <PageHeader title="Dashboard" eyebrow="Overview" subtitle="Key numbers from your report, at a glance." />
         <NoReportPanel
           what="The dashboard fills in from a report."
           onUpload={() => onNavigate('report')}
@@ -228,7 +228,7 @@ export function DashboardScreen({ onNavigate, onFullAudit }: { onNavigate: (tab:
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled" scrollEnabled={!draggingId}>
         <PageHeader
-          title="Dashboard"
+          title="Dashboard" eyebrow="Overview"
           subtitle={editing ? 'Hold and drag a card to move it. Tap − to remove it.' : subtitle}
           actions={
             <>

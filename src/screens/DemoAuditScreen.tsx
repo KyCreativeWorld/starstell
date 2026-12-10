@@ -177,7 +177,7 @@ export function DemoAuditScreen({
       if (!out.blocked && !controller.signal.aborted) {
         try {
           const imported = await importReport(
-            { kind: 'markdown', text: out.markdown, fileName: `${auditName} demo report.md` },
+            { kind: 'markdown', text: out.markdown, fileName: `${auditName}.md` },
             { client, onProgress: setProgress, signal: controller.signal },
           );
           // Simplified report: check the mapped report's text too.
@@ -187,6 +187,9 @@ export function DemoAuditScreen({
             readability.push(checked.stats);
           }
           // Saved with the report: how the run went, and the file records it cites.
+          // Named exactly as typed in Report name.
+          imported.report.client = auditName;
+          imported.report.title = auditName;
           imported.report.audit = buildRunInfo({
             kind: 'demo',
             name: auditName,
@@ -240,7 +243,7 @@ export function DemoAuditScreen({
       subtitle="Who the demo is for, and how many people work there. The demo scales what it finds in the sample to the whole company, assuming everyone works about the same."
     >
       <Field
-        label="Client or demo name"
+        label="Report name"
         value={name}
         onChangeText={(v) => {
           setName(v);
@@ -361,7 +364,7 @@ export function DemoAuditScreen({
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <PageHeader
-          title="New audit"
+          title="New audit" eyebrow="Audit"
           subtitle="Demo mode: a quick, single-pass audit for live demos. Upload almost any workplace data, even a day or two for one person, and it finds bottlenecks and improvement opportunities in a few minutes, with company-wide cost estimates scaled up from the sample."
           actions={headerActions}
         />
@@ -397,13 +400,13 @@ export function DemoAuditScreen({
                 <>
                   <GlassButton
                     label="Download PDF"
-                    onPress={() => downloadMarkdown(result.markdown, `${result.name} demo report`, 'pdf')}
+                    onPress={() => downloadMarkdown(result.markdown, result.name, 'pdf')}
                     style={styles.action}
                   />
                   <GlassButton
                     label="Markdown"
                     variant="ghost"
-                    onPress={() => downloadMarkdown(result.markdown, `${result.name} demo report`, 'md')}
+                    onPress={() => downloadMarkdown(result.markdown, result.name, 'md')}
                     style={styles.action}
                   />
                 </>

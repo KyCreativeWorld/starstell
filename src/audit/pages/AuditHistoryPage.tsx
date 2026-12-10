@@ -36,7 +36,7 @@ export function AuditHistoryPage({ onStartAudit, onOpenReport }: { onStartAudit:
   return (
     <ScrollView contentContainerStyle={page.scroll}>
       <PageHeader
-        title="Audit history"
+        title="Audit history" eyebrow="Audit"
         subtitle="Audits you've run and reports you've loaded on this device, newest first."
         actions={<GlassButton label="+ New audit" size="sm" onPress={onStartAudit} />}
       />

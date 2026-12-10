@@ -60,7 +60,7 @@ export function TimelinesScreen() {
   return (
     <ScrollView contentContainerStyle={styles.scroll}>
       <PageHeader
-        title="Timelines"
+        title="Timelines" eyebrow="How time is spent"
         subtitle={
           t
             ? `How work time is spent by team · ${t.window ? `calendar ${t.window.from} to ${t.window.to}` : "from the full audit"}`

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, useWindowDimensions, View, type ScrollViewInstance } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
-import { fonts } from '../theme/themes';
+import { fonts, SQUARE } from '../theme/themes';
 import { useReport } from '../report/ReportContext';
 import { initials, useProfile } from '../settings/ProfileContext';
 import { buildIndex, search, type SearchResult, type SearchTarget } from '../search/searchIndex';
@@ -82,7 +82,7 @@ export function AppHeader({
         ]}
       >
         <View
-          style={[styles.search, { backgroundColor: c.inputBg, borderColor: focused ? c.primary : c.inputBorder }]}
+          style={[styles.search, theme.signature && SQUARE, { backgroundColor: c.inputBg, borderColor: focused ? c.primary : c.inputBorder }]}
         >
           <View style={styles.noShrink}>
             <Icon name="search" size={18} color={c.mutedText} />

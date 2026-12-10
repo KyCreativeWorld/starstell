@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Image, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../theme/ThemeContext';
-import { fonts } from '../theme/themes';
+import { fonts, SQUARE } from '../theme/themes';
 import { Icon, type IconName } from './Icon';
 import { AUDIT_PAGES, type AuditPage } from '../audit/auditPages';
 
@@ -142,6 +142,7 @@ export function Sidebar({
               accessibilityState={isAudit ? { selected: active, expanded: auditOpen } : { selected: active }}
               style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
                 styles.item,
+                theme.signature && SQUARE,
                 { backgroundColor: active || pressed || hovered ? c.sidebarActive : 'transparent' },
               ]}
             >
@@ -211,6 +212,7 @@ export function Sidebar({
             accessibilityState={{ selected: active }}
             style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
               styles.item,
+              theme.signature && SQUARE,
               { backgroundColor: active || pressed || hovered ? c.sidebarActive : 'transparent' },
             ]}
           >

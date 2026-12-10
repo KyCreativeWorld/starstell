@@ -32,7 +32,7 @@ export function SkillsScreen({
   if (!report) {
     return (
       <ScrollView contentContainerStyle={styles.scroll}>
-        <PageHeader title="Skills" />
+        <PageHeader title="Skills" eyebrow="People" />
         <NoReportPanel
           what="This page shows each team and the reskilling options in a report."
           onUpload={onOpenReport}
@@ -48,7 +48,7 @@ export function SkillsScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.scroll}>
-      <PageHeader title="Skills" subtitle={`Teams and reskilling · ${report.teams.length} teams`} />
+      <PageHeader title="Skills" eyebrow="People" subtitle={`Teams and reskilling · ${report.teams.length} teams`} />
       <EstimateBanner onFullAudit={onFullAudit} />
 
       <GlassCard style={styles.card}>

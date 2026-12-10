@@ -126,7 +126,7 @@ export function SolutionsScreen({
   if (!report) {
     return (
       <ScrollView contentContainerStyle={styles.scroll}>
-        <PageHeader title="Solutions" />
+        <PageHeader title="Solutions" eyebrow="Fixes" />
         <NoReportPanel what="This page compares a report's solution options, costs and savings." onUpload={onOpenReport} onAudit={onStartAudit} />
       </ScrollView>
     );
@@ -181,7 +181,7 @@ export function SolutionsScreen({
   return (
     <ScrollView ref={scrollRef} contentContainerStyle={styles.scroll}>
       <PageHeader
-        title="Solutions"
+        title="Solutions" eyebrow="Fixes"
         subtitle={`${rows.length} solution${rows.length === 1 ? '' : 's'} across ${
           report.bottlenecks.filter((b) => b.options.length).length
         } bottlenecks · ${recommended.length} recommended · ${approved.length} approved`}

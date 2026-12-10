@@ -1,7 +1,7 @@
 import React from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { fonts } from '../theme/themes';
+import { fonts, SQUARE } from '../theme/themes';
 import { GlassButton } from './Glass';
 import { formatHours, formatMoney } from '../report/format';
 import {
@@ -44,7 +44,7 @@ export function ReportSidebar({
   const { theme } = useTheme();
   const c = theme.colors;
   const title = report.client ?? report.title ?? report.fileName.replace(/\.(pdf|md|markdown)$/i, '');
-  const subtitle = [report.client ? report.title : undefined, report.reportDate].filter(Boolean).join(' · ');
+  const subtitle = [report.client && report.title !== report.client ? report.title : undefined, report.reportDate].filter(Boolean).join(' · ');
   const byId = new Map(report.bottlenecks.map((b) => [b.id, b]));
   const set = (patch: Partial<ReportFilters>) => onChangeFilters({ ...filters, ...patch });
 
@@ -97,7 +97,7 @@ export function ReportSidebar({
       {/* Summary */}
       <View style={styles.stats}>
         {stats.map((s) => (
-          <View key={s.label} style={[styles.stat, { backgroundColor: c.inputBg, borderColor: c.inputBorder }]}>
+          <View key={s.label} style={[styles.stat, theme.signature && SQUARE, { backgroundColor: c.inputBg, borderColor: c.inputBorder }]}>
             <Text style={[styles.statValue, { color: c.text }]}>{s.value}</Text>
             <Text style={[styles.statLabel, { color: c.mutedText }]}>{s.label}</Text>
           </View>

@@ -45,7 +45,7 @@ export function BottlenecksScreen({
   if (!report) {
     return (
       <ScrollView contentContainerStyle={styles.scroll}>
-        <PageHeader title="Bottlenecks" />
+        <PageHeader title="Bottlenecks" eyebrow="Where time is lost" />
         <NoReportPanel what="This page lists every bottleneck in a report and what it costs." onUpload={onOpenReport} onAudit={onStartAudit} />
       </ScrollView>
     );
@@ -59,7 +59,7 @@ export function BottlenecksScreen({
 
   return (
     <ScrollView contentContainerStyle={styles.scroll}>
-      <PageHeader title="Bottlenecks" subtitle="Where time and money are lost, ranked, with links to the fixes." />
+      <PageHeader title="Bottlenecks" eyebrow="Where time is lost" subtitle="Where time and money are lost, ranked, with links to the fixes." />
       <EstimateBanner onFullAudit={onFullAudit} />
 
       <View style={styles.kpis}>

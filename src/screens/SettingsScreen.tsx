@@ -12,6 +12,7 @@ import { AIConfig, EMPTY_AI, useAiConfig } from '../settings/AiConfigContext';
 import { folderProvider, useDataFolder, validateFolderUrl } from '../settings/DataFolderContext';
 import { initials, type Profile, useProfile } from '../settings/ProfileContext';
 import { Avatar } from '../components/AppHeader';
+import { ThemePicker } from '../components/ThemePicker';
 import { DriveError, driveAvailable, pickDriveFolder } from '../audit/googleDrive';
 import { googleDriveConfigured } from '../audit/googleConfig';
 
@@ -199,8 +200,8 @@ export function SettingsScreen() {
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <PageHeader
-          title="Settings"
-          subtitle="Your profile and the connections Starstell uses for chat, report data and organizational data."
+          title="Settings" eyebrow="Preferences"
+          subtitle="Your profile, the app's look, and the connections Starstell uses for chat, report data and organizational data."
         />
 
         <GlassCard style={styles.card}>
@@ -241,6 +242,14 @@ export function SettingsScreen() {
             </Text>
           ) : null}
           <GlassButton label="Save profile" onPress={handleSaveProfile} disabled={!profileChanged} />
+        </GlassCard>
+
+        <GlassCard style={styles.card}>
+          <Text style={[styles.cardTitle, { color: c.text }]}>Appearance</Text>
+          <Text style={[styles.cardSubtitle, { color: c.mutedText }]}>
+            How Starstell looks on this device. Deep Teal matches the slide deck; Light Calm is the earlier light look.
+          </Text>
+          <ThemePicker />
         </GlassCard>
 
         <GlassCard style={styles.card}>

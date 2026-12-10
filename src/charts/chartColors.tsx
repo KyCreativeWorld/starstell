@@ -23,11 +23,11 @@ export function useChartColors(): ChartColors {
     () => ({
       primary: c.primary,
       secondary: tint(c.accent, 0.55),
-      palette: [c.primary, c.accent, tint(c.primary, 0.45), shade(c.accent, 0.35), tint(c.accent, 0.6), shade(c.primary, 0.5)],
+      palette: theme.chartPalette ?? [c.primary, c.accent, tint(c.primary, 0.45), shade(c.accent, 0.35), tint(c.accent, 0.6), shade(c.primary, 0.5)],
       track: c.inputBg,
       grid: c.glassBorder,
     }),
-    [c],
+    [c, theme.chartPalette],
   );
 }
 

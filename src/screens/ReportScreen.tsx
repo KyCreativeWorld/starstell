@@ -284,7 +284,7 @@ function ReportView({
     <View style={styles.flex}>
     <View style={[styles.titleRow, !wide && styles.titleRowNarrow]}>
       <PageHeader
-        title="Report"
+        title="Report" eyebrow="Findings"
         subtitle={[title, report.reportDate].filter(Boolean).join(' · ')}
         actions={
           <>

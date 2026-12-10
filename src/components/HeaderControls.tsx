@@ -5,7 +5,7 @@
 import React, { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
-import { fonts } from '../theme/themes';
+import { fonts, SQUARE } from '../theme/themes';
 import { useReport } from '../report/ReportContext';
 import { reportId } from '../report/reportStore';
 import { useAiConfig } from '../settings/AiConfigContext';
@@ -32,6 +32,7 @@ export function ReportSwitcher({ menuTop, menuRight }: { menuTop: number; menuRi
         accessibilityLabel={`Loaded report: ${label}. Switch report`}
         style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
           styles.pill,
+          theme.signature && SQUARE,
           styles.switcher,
           { borderColor: c.inputBorder, backgroundColor: pressed || hovered ? c.inputBg : 'transparent' },
         ]}
@@ -129,6 +130,7 @@ export function ModelBadge({ onPress }: { onPress: () => void }) {
       accessibilityLabel={ready ? `AI model: ${model} (${provider!.label}). Open settings` : `${label}. Open settings`}
       style={({ pressed, hovered }: { pressed: boolean; hovered?: boolean }) => [
         styles.pill,
+        theme.signature && SQUARE,
         { borderColor: c.inputBorder, backgroundColor: pressed || hovered ? c.inputBg : 'transparent' },
       ]}
     >

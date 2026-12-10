@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { EvidenceText } from '../evidence/EvidenceChip';
-import { fonts, frosted } from '../theme/themes';
+import { fonts, frosted, SQUARE } from '../theme/themes';
 import { ChatClient, ChatError } from '../chatClient';
 
 interface DisplayMessage {
@@ -102,6 +102,7 @@ export function ChatWindow({
       style={[
         styles.panel,
         fill && styles.panelFill,
+        theme.signature && SQUARE,
         frosted,
         {
           backgroundColor: c.panel,

@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-export type ThemeName = 'light_calm';
+export type ThemeName = 'deep_teal' | 'light_calm';
 
 export interface Theme {
   name: ThemeName;
@@ -11,6 +11,19 @@ export interface Theme {
   flat?: boolean;
   /** Strength of the glossy reflection on glass (non-filled) buttons, 0–1. */
   glassReflection: number;
+  /**
+   * The slide deck's touches: an uppercase label above serif page titles, the
+   * last word of a title in italics, and → arrow lists with thin dividers.
+   */
+  signature?: boolean;
+  /** Corner radius of cards, buttons and inputs. */
+  radius: { card: number; button: number; input: number };
+  /** Categorical chart colors; derived from primary and accent when absent. */
+  chartPalette?: string[];
+  /** Web font stacks, applied through CSS variables (see fonts below). */
+  fontStacks: { body: string; display: string };
+  /** Letter spacing for display (serif) titles. */
+  displayTracking: number;
   colors: {
     background: string;
     text: string;
@@ -53,6 +66,55 @@ export interface Theme {
   };
 }
 
+const TREBUCHET = '"Trebuchet MS", "Lucida Grande", sans-serif';
+const DIDOT = 'Didot, "Bodoni 72", "Bodoni MT", Georgia, serif';
+const DM_SANS = '"DM Sans", "Helvetica Neue", Arial, sans-serif';
+const NEWSREADER = 'Newsreader, Georgia, "Times New Roman", serif';
+
+// Deep Teal: the slide deck's look. A dark teal page, slightly lighter teal
+// panels, light-blue and sage highlights, a book serif for titles and a clean
+// geometric sans for text. Flat, square-cornered surfaces.
+const deepTeal: Theme = {
+  name: 'deep_teal',
+  label: 'Deep Teal',
+  dark: true,
+  flat: true,
+  glassReflection: 0,
+  signature: true,
+  radius: { card: 0, button: 0, input: 0 },
+  chartPalette: ['#a6daea', '#b0d5cd', '#e3c79f', '#6fa9b8', '#e9f2ef', '#d59a8c'],
+  fontStacks: { body: DM_SANS, display: NEWSREADER },
+  displayTracking: 0,
+  colors: {
+    background: '#173c40',
+    text: '#f4f8f7',
+    mutedText: '#b4c9c8',
+    primary: '#a6daea',
+    accent: '#b0d5cd',
+    glass: '#21494d',
+    glassBorder: '#2f5a5e',
+    glassHighlight: '#2f5a5e',
+    glassSheen: 'none',
+    panel: '#21494d',
+    menu: '#21494d',
+    sidebar: '#11302f',
+    sidebarText: '#f4f8f7',
+    sidebarMuted: 'rgba(244, 248, 247, 0.7)',
+    sidebarActive: 'rgba(176, 213, 205, 0.16)',
+    backgroundGlow: 'none',
+    inputBg: '#1a4044',
+    inputBorder: '#46716f',
+    placeholder: '#83a3a2',
+    buttonBg: '#a6daea',
+    buttonText: '#11302f',
+    success: '#b0d5cd',
+    danger: '#f0a597',
+    good: '#9fd8b3',
+    warn: '#ecc98a',
+    shadow: '#06181a',
+  },
+};
+
 // Light Calm: a clean, flat take on Cyan. Cool porcelain page, solid white
 // surfaces with hairline borders, and a refined cyan — no frosted glass, sheen,
 // reflections or background glows.
@@ -62,6 +124,9 @@ const lightCalm: Theme = {
   dark: false,
   flat: true,
   glassReflection: 0,
+  radius: { card: 12, button: 10, input: 10 },
+  fontStacks: { body: TREBUCHET, display: DIDOT },
+  displayTracking: 1,
   colors: {
     background: '#f6f8f9',
     text: '#1d2a2f',
@@ -93,10 +158,12 @@ const lightCalm: Theme = {
   },
 };
 
-/** Light Calm is the app's only theme. */
-export const themes: Record<ThemeName, Theme> = { light_calm: lightCalm };
+export const themes: Record<ThemeName, Theme> = { deep_teal: deepTeal, light_calm: lightCalm };
 
-export const DEFAULT_THEME: ThemeName = 'light_calm';
+/** In the order the Settings menu lists them. */
+export const themeList: Theme[] = [deepTeal, lightCalm];
+
+export const DEFAULT_THEME: ThemeName = 'deep_teal';
 
 /**
  * Frosted-glass blur of whatever is behind a translucent surface.
@@ -107,17 +174,44 @@ export const frosted = Platform.select<object>({
   default: {},
 });
 
-// Style guide font is Trebuchet. It ships with iOS/macOS/Windows; Android falls back to sans-serif.
+/**
+ * Font families for styles. On the web they are CSS variables that the theme
+ * sets (applyThemeFonts), so switching themes changes every screen's fonts
+ * without rebuilding their style sheets. Native apps use fixed system fonts.
+ */
 export const fonts = {
   body: Platform.select({
     ios: 'Trebuchet MS',
-    web: '"Trebuchet MS", "Lucida Grande", sans-serif',
+    web: `var(--font-body, ${TREBUCHET})`,
     default: 'sans-serif',
   }),
-  // High-contrast serif to echo the STARSTELL wordmark.
   display: Platform.select({
     ios: 'Didot',
-    web: 'Didot, "Bodoni 72", "Bodoni MT", Georgia, serif',
+    web: `var(--font-display, ${DIDOT})`,
     default: 'serif',
   }),
 };
+
+const GOOGLE_FONTS =
+  'https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400' +
+  '&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap';
+
+/** Sets the theme's fonts on the page (web), loading DM Sans and Newsreader the first time a theme needs them. */
+export function applyThemeFonts(theme: Theme): void {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+  const root = document.documentElement.style;
+  root.setProperty('--font-body', theme.fontStacks.body);
+  root.setProperty('--font-display', theme.fontStacks.display);
+  document.documentElement.style.colorScheme = theme.dark ? 'dark' : 'light';
+  document.body && (document.body.style.backgroundColor = theme.colors.background);
+  if (theme.fontStacks.body === DM_SANS && !document.getElementById('theme-fonts')) {
+    const link = document.createElement('link');
+    link.id = 'theme-fonts';
+    link.rel = 'stylesheet';
+    link.href = GOOGLE_FONTS;
+    document.head.appendChild(link);
+  }
+}
+
+/** Square corners, for surfaces drawn as flat panels in a signature theme. */
+export const SQUARE = { borderRadius: 0 } as const;

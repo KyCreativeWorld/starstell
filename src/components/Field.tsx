@@ -22,6 +22,7 @@ export function Field({ label, hint, secret, ...inputProps }: FieldProps) {
         style={[
           styles.inputRow,
           {
+            borderRadius: theme.radius.input,
             backgroundColor: theme.colors.inputBg,
             borderColor: focused ? theme.colors.primary : theme.colors.inputBorder,
           },

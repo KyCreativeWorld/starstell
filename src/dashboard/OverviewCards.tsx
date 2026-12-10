@@ -7,6 +7,7 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
+import { useListStyle } from '../components/ui/listStyle';
 import { fonts } from '../theme/themes';
 import type { TabName } from '../components/Sidebar';
 import { Badge, type BadgeTone } from '../components/ui/Badge';
@@ -158,6 +159,7 @@ function sourceBadge(report: Report): string {
 
 function ExecSummary({ report, onPress }: { report: Report; onPress: () => void }) {
   const { theme } = useTheme();
+  const list = useListStyle();
   const c = theme.colors;
   const top = [...report.bottlenecks]
     .filter((b) => b.annualCost !== undefined)
@@ -178,9 +180,9 @@ function ExecSummary({ report, onPress }: { report: Report; onPress: () => void 
         )}
         {top.length ? (
           <View style={styles.bullets}>
-            {top.map((b) => (
-              <Text key={b.id} style={[styles.bullet, { color: c.text }]}>
-                {'•  '}
+            {top.map((b, i) => (
+              <Text key={b.id} style={[styles.bullet, { color: c.text }, list.row(i, top.length)]}>
+                {`${list.marker}  `}
                 <Text style={styles.strong}>{b.name}</Text>
                 {` costs ${money(b.annualCost)} a year`}
                 {b.totalHours !== undefined ? ` (${formatHours(b.totalHours)} lost)` : ''}.

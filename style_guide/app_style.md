@@ -33,6 +33,26 @@ Found in `src/components/ui/` and `src/evidence/`.
 
 The background and main page, for the lavender_space theme, should be primarily black with tiny white dots (stars) spread across the background. These dots should blink slightly (fade from bright white to a fainter white and back).
 
+## Deep Teal Theme (default)
+
+Taken from the slide deck: a dark teal page with slightly lighter teal panels, and light-blue and sage highlights. Chosen in Settings → Appearance; Light Calm is the other choice.
+
+| Role | Color | Use it for |
+| --- | --- | --- |
+| Background | `#173c40` deep teal | Page background |
+| Surface | `#21494d` teal | Cards, panels and menus |
+| Sidebar | `#11302f` darkest teal | Left navigation |
+| Text | `#f4f8f7` near white | All body text |
+| Muted text | `#b4c9c8` grey teal | Secondary labels and hints |
+| Primary | `#a6daea` light blue | Filled buttons (dark text), charts, links, selected states |
+| Accent | `#b0d5cd` sage | The italic word in titles, list dividers, second chart series |
+
+- **Fonts:** Newsreader (serif) for titles and big numbers, DM Sans for everything else, loaded from Google Fonts on the web. Georgia and the system sans are the fallbacks.
+- **Corners:** square. Cards, buttons, inputs and header controls have no rounding, like the deck's panels.
+- **Page titles:** a small UPPERCASE label above a large serif title; in a title of two or more words, the last word is italic and sage ("New *audit*").
+- **Lists:** → arrows with a thin sage divider between items, like the deck's KPI lists.
+- **Charts:** light blue, sage, sand, steel blue, pale mint and clay.
+
 ## Light Calm Theme
 
 A clean, flat take on Cyan: quiet porcelain background, solid white surfaces and a refined cyan. No glass.

@@ -20,7 +20,7 @@ import { STEPS, stepPrompt } from '../audit/pipeline/steps';
 import { StepCard, StepGrid, StepRow, type StepRowStatus } from '../audit/ui/AuditUi';
 import { AuditDropZone } from '../audit/ui/AuditDropZone';
 import type { ReadDrop } from '../audit/ui/dropFiles';
-import { canDownload, downloadFiles } from '../audit/download';
+import { canDownload, downloadFiles, fileSafeName } from '../audit/download';
 import { createDriveFolder, DriveError, driveAvailable, getDriveToken, preloadDrive, uploadToDrive } from '../audit/googleDrive';
 import type { DriveFile, DriveFolder } from '../audit/googleDrive.types';
 import { driveFolderId, googleDriveConfigured } from '../audit/googleConfig';
@@ -266,8 +266,7 @@ export function NewAuditScreen({
       if (!driveTarget || run.driveProblem) return;
       try {
         if (!run.driveFolder) {
-          const stamp = startedAt.toISOString().slice(0, 16).replace('T', ' ').replace(':', '.');
-          run.driveFolder = cp.driveFolder ?? (await createDriveFolder(driveTarget, `${auditName} — audit — ${stamp}`));
+          run.driveFolder = cp.driveFolder ?? (await createDriveFolder(driveTarget, fileSafeName(auditName)));
           cp.driveFolder = run.driveFolder;
         }
         await uploadToDrive(run.driveFolder.id, files);
@@ -348,11 +347,12 @@ export function NewAuditScreen({
     // Write the results up as a report: saved with the results, and loaded into the Report tab.
     if (run.phases.length && !controller.signal.aborted) {
       const markdown = auditResultsMarkdown(auditName, run.phases, run.steps);
-      const title = `${auditName} audit report`;
+      // The report is named exactly as typed; its files take the name with underscores.
+      const title = auditName;
       run.report = { markdown, title };
       try {
         setProgress({ message: 'Writing the report…' });
-        await savePhase(run.phases[run.phases.length - 1].phase, markdownFiles(markdown, title), 'report');
+        await savePhase(run.phases[run.phases.length - 1].phase, markdownFiles(markdown, title, fileSafeName(title)), 'report');
         // Step 10 writes the report in the app's own layout: use it as it is, with no extra AI call.
         // Without it (Step 10 skipped or unreadable), the AI maps the whole results report instead.
         const phaseFiles = run.phases.flatMap((p) => p.files);
@@ -361,7 +361,8 @@ export function NewAuditScreen({
         if (fromStep10) {
           try {
             report = reportFromJson(fromStep10, `${title}.md`);
-            report.client ??= auditName;
+            report.client = auditName;
+            report.title = auditName;
             report.reportDate ??= new Date().toISOString().slice(0, 10);
           } catch {
             report = null;
@@ -466,7 +467,9 @@ export function NewAuditScreen({
         reason: s.detail,
         prompts: 0,
       }));
-      const report = engineResultToReport(result, `${auditName} (Starstell engine)`);
+      const report = engineResultToReport(result, `${auditName}.md`);
+      report.client = auditName;
+      report.title = auditName;
       report.audit = buildRunInfo({
         kind: 'engine',
         name: auditName,
@@ -481,15 +484,14 @@ export function NewAuditScreen({
         `about $${Math.round(report.totals.annualCost ?? 0).toLocaleString('en-US')} a year in labor.`;
 
       const outputs: DriveFile[] = [
-        ...markdownFiles(run.report.markdown, run.report.title),
+        ...markdownFiles(run.report.markdown, run.report.title, fileSafeName(run.report.title)),
         { name: 'engine_result.json', mimeType: 'application/json', content: JSON.stringify(result, null, 2) },
       ];
       run.phases.push({ phase: 5, files: outputs, savedToDrive: false });
       if (driveTarget) {
         try {
           setProgress({ message: 'Saving to Google Drive…' });
-          const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '.');
-          run.driveFolder = await createDriveFolder(driveTarget, `${auditName} — audit — ${stamp}`);
+          run.driveFolder = await createDriveFolder(driveTarget, fileSafeName(auditName));
           await uploadToDrive(run.driveFolder.id, outputs);
           run.phases[0].savedToDrive = true;
         } catch (e) {
@@ -522,7 +524,7 @@ export function NewAuditScreen({
     try {
       await getDriveToken();
       if (!next.driveFolder) {
-        next.driveFolder = await createDriveFolder(driveTarget, `${next.name} — audit — ${new Date().toISOString().slice(0, 16).replace('T', ' ').replace(':', '.')}`);
+        next.driveFolder = await createDriveFolder(driveTarget, fileSafeName(next.name));
       }
       for (const p of next.phases) {
         if (p.savedToDrive) continue;
@@ -558,15 +560,15 @@ export function NewAuditScreen({
   const finishedDone = finishedCounted.filter((s) => s.status === 'done').length;
 
   const details = (
-    <StepCard n={1} title="Details" subtitle="Name the audit so you can find it later.">
+    <StepCard n={1} title="Details" subtitle="The report is called this name, and its files are named after it.">
       <Field
-        label="Audit name"
+        label="Report name"
         value={name}
         onChangeText={(v) => {
           setName(v);
           setStatus(null);
         }}
-        placeholder="e.g. Q3 operations review"
+        placeholder="e.g. Q3 Operations Review"
         autoCapitalize="sentences"
       />
       <View style={styles.methodRow}>
@@ -718,7 +720,7 @@ export function NewAuditScreen({
     <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <PageHeader
-          title="New audit"
+          title="New audit" eyebrow="Audit"
           subtitle="Choose the folder of files you want audited. Files are read on this device."
           actions={headerActions}
         />

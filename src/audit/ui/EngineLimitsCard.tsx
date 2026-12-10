@@ -1,6 +1,7 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../../theme/ThemeContext';
+import { useListStyle } from '../../components/ui/listStyle';
 import { fonts } from '../../theme/themes';
 
 const LIMITS = [
@@ -14,13 +15,14 @@ const LIMITS = [
 /** Shown when the full audit is set to the Starstell engine: what it can't do, and what it's good for. */
 export function EngineLimitsCard({ status }: { status?: { tone: 'ok' | 'warn'; text: string } | null }) {
   const { theme } = useTheme();
+  const list = useListStyle();
   const c = theme.colors;
   return (
     <View style={[styles.card, { borderColor: c.inputBorder, backgroundColor: c.inputBg }]}>
       <Text style={[styles.title, { color: c.text }]}>What the engine can{'’'}t do</Text>
-      {LIMITS.map((l) => (
-        <View key={l} style={styles.row}>
-          <Text style={[styles.text, { color: c.mutedText }]}>•</Text>
+      {LIMITS.map((l, i) => (
+        <View key={l} style={[styles.row, list.row(i, LIMITS.length)]}>
+          <Text style={[styles.text, { color: list.markerColor ?? c.mutedText }]}>{list.marker}</Text>
           <Text style={[styles.text, styles.flex, { color: c.mutedText }]}>{l}</Text>
         </View>
       ))}

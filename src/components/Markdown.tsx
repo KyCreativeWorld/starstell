@@ -1,6 +1,7 @@
 import React from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
+import { useListStyle } from './ui/listStyle';
 import { fonts } from '../theme/themes';
 import { inlineRuns, parseMarkdown } from '../report/markdown/markdown';
 
@@ -27,6 +28,7 @@ function Inline({ text, codeBg }: { text: string; color: string; codeBg: string 
 
 export function Markdown({ source }: { source: string }) {
   const { theme } = useTheme();
+  const list = useListStyle();
   const c = theme.colors;
   const blocks = React.useMemo(() => parseMarkdown(source), [source]);
   const inline = (text: string) => <Inline text={text} color={c.text} codeBg={c.inputBg} />;
@@ -65,9 +67,9 @@ export function Markdown({ source }: { source: string }) {
             return (
               <View key={i} style={styles.list}>
                 {b.items.map((it, j) => (
-                  <View key={j} style={[styles.listRow, { paddingLeft: it.depth * 16 }]}>
-                    <Text style={[styles.body, styles.marker, { color: c.mutedText }]}>
-                      {b.ordered && /\d/.test(it.marker) ? it.marker.replace(')', '.') : '•'}
+                  <View key={j} style={[styles.listRow, { paddingLeft: it.depth * 16 }, !b.ordered && list.row(j, b.items.length)]}>
+                    <Text style={[styles.body, styles.marker, { color: (!b.ordered && list.markerColor) || c.mutedText }]}>
+                      {b.ordered && /\d/.test(it.marker) ? it.marker.replace(')', '.') : list.marker}
                     </Text>
                     <Text style={[styles.body, styles.flex, { color: c.text }]}>{inline(it.text)}</Text>
                   </View>

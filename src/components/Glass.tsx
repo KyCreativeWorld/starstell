@@ -26,6 +26,7 @@ export function GlassCard({
         styles.card,
         frosted,
         {
+          borderRadius: theme.radius.card,
           backgroundColor: theme.colors.glass,
           borderColor: theme.colors.glassBorder,
           borderTopColor: theme.colors.glassHighlight,
@@ -82,6 +83,7 @@ export function GlassButton({
         styles.button,
         size === 'sm' && styles.buttonSm,
         {
+          borderRadius: size === 'sm' ? Math.min(theme.radius.button, 8) : theme.radius.button,
           backgroundColor: isPrimary ? c.buttonBg : hovered || pressed ? c.inputBg : 'transparent',
           borderColor: isPrimary ? c.buttonBg : c.inputBorder,
           opacity: disabled ? 0.45 : isPrimary && (hovered || pressed) ? 0.92 : 1,

@@ -51,4 +51,5 @@ export const STORAGE_KEYS = {
   dashboard: 'starstell.dashboard.v2',
   profile: 'starstell.profile',
   simplifiedReport: 'starstell.simplifiedReport',
+  theme: 'starstell.theme',
 } as const;
