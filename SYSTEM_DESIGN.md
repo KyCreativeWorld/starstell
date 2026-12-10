@@ -126,7 +126,7 @@ flowchart TD
 
 ```mermaid
 flowchart TD
-    EB["ErrorBoundary"] --> SA["SafeAreaProvider"] --> TH["ThemeProvider<br/>Deep Teal (default) or Light Calm"]
+    EB["ErrorBoundary"] --> SA["SafeAreaProvider"] --> TH["ThemeProvider<br/>Deep Teal (default), Calm Teal or Light Calm"]
     TH --> TO["ToastProvider<br/>confirmations"]
     TO --> AI["AiConfigProvider<br/>saved API key + model"]
     AI --> DF["DataFolderProvider<br/>Google Drive results folder link"]

@@ -53,6 +53,17 @@ Taken from the slide deck: a dark teal page with slightly lighter teal panels, a
 - **Lists:** → arrows with a thin sage divider between items, like the deck's KPI lists.
 - **Charts:** light blue, sage, sand, steel blue, pale mint and clay.
 
+## Calm Teal Theme
+
+Light Calm with the slide deck's colors in place of its cyan. Everything else (light page, white rounded cards, Trebuchet and Didot, no slide touches) is the same as Light Calm.
+
+| Role | Color | Use it for |
+| --- | --- | --- |
+| Sidebar | `#173c40` deep teal | Left navigation |
+| Primary | `#21494d` teal | Filled buttons (white text), icons, links, selected states, chart bars |
+| Accent | `#173c40` deep teal | Emphasis |
+| Highlights | `#a6daea` light blue, `#b0d5cd` sage | Further chart series; sage tints the selected sidebar item |
+
 ## Light Calm Theme
 
 A clean, flat take on Cyan: quiet porcelain background, solid white surfaces and a refined cyan. No glass.

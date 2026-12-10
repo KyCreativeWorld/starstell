@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-export type ThemeName = 'deep_teal' | 'light_calm';
+export type ThemeName = 'deep_teal' | 'calm_teal' | 'light_calm';
 
 export interface Theme {
   name: ThemeName;
@@ -158,10 +158,31 @@ const lightCalm: Theme = {
   },
 };
 
-export const themes: Record<ThemeName, Theme> = { deep_teal: deepTeal, light_calm: lightCalm };
+// Calm Teal: Light Calm's layout, fonts and light surfaces, with the slide
+// deck's colors in place of its cyan: deep teal for the sidebar, buttons, icons
+// and links, and the deck's light blue and sage for highlights and charts.
+const calmTeal: Theme = {
+  ...lightCalm,
+  name: 'calm_teal',
+  label: 'Calm Teal',
+  chartPalette: ['#21494d', '#a6daea', '#b0d5cd', '#4f7f84', '#173c40', '#d3ebe5'],
+  colors: {
+    ...lightCalm.colors,
+    primary: '#21494d',
+    accent: '#173c40',
+    sidebar: '#173c40',
+    sidebarActive: 'rgba(176, 213, 205, 0.2)',
+    inputBorder: '#cfdedd',
+    buttonBg: '#21494d',
+    success: '#21494d',
+    shadow: '#173c40',
+  },
+};
+
+export const themes: Record<ThemeName, Theme> = { deep_teal: deepTeal, calm_teal: calmTeal, light_calm: lightCalm };
 
 /** In the order the Settings menu lists them. */
-export const themeList: Theme[] = [deepTeal, lightCalm];
+export const themeList: Theme[] = [deepTeal, calmTeal, lightCalm];
 
 export const DEFAULT_THEME: ThemeName = 'deep_teal';
 

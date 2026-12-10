@@ -247,7 +247,7 @@ export function SettingsScreen() {
         <GlassCard style={styles.card}>
           <Text style={[styles.cardTitle, { color: c.text }]}>Appearance</Text>
           <Text style={[styles.cardSubtitle, { color: c.mutedText }]}>
-            How Starstell looks on this device. Deep Teal matches the slide deck; Light Calm is the earlier light look.
+            How Starstell looks on this device. Deep Teal matches the slide deck; Calm Teal is the light look in the deck’s colors; Light Calm is the earlier light look.
           </Text>
           <ThemePicker />
         </GlassCard>
