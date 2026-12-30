@@ -5,6 +5,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-cont
 import { ThemeProvider, useTheme } from './src/theme/ThemeContext';
 import { Sidebar, SIDEBAR_COLLAPSE_BELOW, type TabName } from './src/components/Sidebar';
 import { AppHeader } from './src/components/AppHeader';
+import { StellaChat } from './src/components/StellaChat';
 import type { SearchTarget } from './src/search/searchIndex';
 import { DashboardScreen } from './src/screens/DashboardScreen';
 import { ReportScreen, type ReportFocus } from './src/screens/ReportScreen';
@@ -60,7 +61,7 @@ function Root() {
       <View style={styles.root}>
         <AppHeader onNavigate={navigate} compact={width < 700} medium={width < 1100} />
         <View style={[styles.root, { paddingBottom: insets.bottom, paddingRight: insets.right }]}>
-          {/* Screens stay mounted so the chat and the selected team survive tab switches. */}
+          {/* Screens stay mounted so a running audit and the selected team survive tab switches. */}
           <View style={[styles.root, tab !== 'home' && styles.hidden]}>
             <DashboardScreen onNavigate={goTab} onFullAudit={startFullAudit} />
           </View>
@@ -110,6 +111,7 @@ function Root() {
           ) : null}
         </View>
       </View>
+      <StellaChat onNavigate={navigate} />
       <StatusBar style={theme.dark ? 'light' : 'dark'} />
     </View>
   );

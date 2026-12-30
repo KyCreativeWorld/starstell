@@ -41,7 +41,7 @@ const section = (label: string, text: string | undefined) => (text?.trim() ? `${
 const defined = <T>(xs: (T | undefined)[]) => xs.filter((x): x is T => x !== undefined);
 
 const PAGES: SearchResult[] = [
-  { key: 'p-dash', kind: 'Page', label: 'Dashboard', detail: 'Cards, charts and chat', keywords: 'home overview', target: { tab: 'home' } },
+  { key: 'p-dash', kind: 'Page', label: 'Dashboard', detail: 'Key numbers and charts', keywords: 'home overview', target: { tab: 'home' } },
   { key: 'p-report', kind: 'Page', label: 'Report', detail: 'Constellation, line-up and PDF', keywords: 'teams pdf constellation', target: { tab: 'report' } },
   { key: 'p-bottlenecks', kind: 'Page', label: 'Bottlenecks', detail: 'Every bottleneck at a glance', keywords: 'problems issues annual cost hours lost', target: { tab: 'bottlenecks' } },
   { key: 'p-skills', kind: 'Page', label: 'Skills', detail: 'Team skills and reskilling', keywords: 'people staff team training reskilling', target: { tab: 'skills' } },

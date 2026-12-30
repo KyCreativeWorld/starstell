@@ -2,10 +2,8 @@ import React from 'react';
 import { Linking, StyleSheet, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts } from '../theme/themes';
-import { ChatWindow } from '../components/ChatWindow';
 import type { TabName } from '../components/Sidebar';
 import { BarList, DonutChart, LineChart, PairedBarList } from '../charts/Charts';
-import { useAiConfig } from '../settings/AiConfigContext';
 import { folderProvider, useDataFolder } from '../settings/DataFolderContext';
 import { useReport } from '../report/ReportContext';
 import { formatCount, formatHours, formatMoney } from '../report/format';
@@ -78,17 +76,8 @@ function ReportCard({ id, onNavigate }: { id: CardId; onNavigate: (tab: TabName)
   const { theme } = useTheme();
   const c = theme.colors;
   const { report } = useReport();
-  const { savedAi } = useAiConfig();
   const { folderUrl } = useDataFolder();
   const kind = CARD_BY_ID[id].size === '1x1' ? 'kpi' : 'chart';
-
-  if (id === 'chat') {
-    return (
-      <View style={styles.fill}>
-        <ChatWindow apiKey={savedAi.apiKey} model={savedAi.model} fill />
-      </View>
-    );
-  }
 
   if (id === 'dataSource') {
     const provider = folderUrl ? folderProvider(folderUrl) : null;
@@ -375,7 +364,6 @@ function ReportCard({ id, onNavigate }: { id: CardId; onNavigate: (tab: TabName)
 }
 
 const styles = StyleSheet.create({
-  fill: { flex: 1 },
   noPad: { padding: 0 },
   kpi: { padding: 16, gap: 6 },
   kpiLabel: { fontFamily: fonts.body, fontSize: 11, fontWeight: '700', letterSpacing: 1, textTransform: 'uppercase' },

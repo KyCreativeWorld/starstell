@@ -1,13 +1,6 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { detectProvider, ProviderInfo } from './aiProvider';
 
-const SYSTEM_PROMPT =
-  'You are Starstell, an AI consultant that helps operations leaders, department managers, ' +
-  'and HR teams with workforce planning, AI adoption, and reskilling. You are answering in a ' +
-  'small chat window, so keep replies short and plain (a few sentences or a brief list). ' +
-  "You do not yet have access to the user's organizational data; when an answer depends on " +
-  'it, say what information you would need instead of guessing.';
-
 // Models that accept server-side refusal fallbacks (`fallbacks: "default"`).
 export const FALLBACK_MODELS = new Set([
   'claude-fable-5-1',
@@ -19,9 +12,15 @@ export const FALLBACK_MODELS = new Set([
 /** A message the user can read, with a friendly explanation. */
 export class ChatError extends Error {}
 
+export interface ChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 /**
  * One conversation with the configured AI provider. Keeps the provider-format
- * history itself, so each send() includes the full conversation.
+ * history itself, so each send() includes the full conversation. The system
+ * prompt is given per send, because the loaded report can change in between.
  */
 export class ChatClient {
   readonly provider: ProviderInfo;
@@ -31,7 +30,9 @@ export class ChatClient {
   // Anthropic history keeps each response's full content (including thinking
   // blocks), appended unchanged, as the API expects.
   private anthropicHistory: Anthropic.Beta.BetaMessageParam[] = [];
-  private openaiHistory: { role: 'user' | 'assistant'; content: string }[] = [];
+  private openaiHistory: ChatTurn[] = [];
+  /** Goes up on reset(), so a reply still on its way isn't added to the new conversation. */
+  private conversation = 0;
 
   constructor(apiKey: string, model: string) {
     const provider = detectProvider(apiKey);
@@ -42,7 +43,7 @@ export class ChatClient {
     }
     const chosenModel = model.trim() || provider.defaultModel;
     if (!chosenModel) {
-      throw new ChatError(`Enter a model name above to chat with ${provider.label}.`);
+      throw new ChatError(`Enter a model name in Settings to chat with ${provider.label}.`);
     }
     this.provider = provider;
     this.model = chosenModel;
@@ -55,12 +56,25 @@ export class ChatClient {
     }
   }
 
-  async send(text: string): Promise<string> {
-    return this.anthropic ? this.sendAnthropic(text) : this.sendOpenAICompatible(text);
+  /** `earlier` is a conversation from before a reload; it is used only while this client has no history of its own. */
+  async send(text: string, system: string, earlier: ChatTurn[] = []): Promise<string> {
+    if (!this.anthropicHistory.length && !this.openaiHistory.length) {
+      if (this.anthropic) this.anthropicHistory = [...earlier];
+      else this.openaiHistory = [...earlier];
+    }
+    return this.anthropic ? this.sendAnthropic(text, system) : this.sendOpenAICompatible(text, system);
   }
 
-  private async sendAnthropic(text: string): Promise<string> {
+  /** Forgets the conversation so far. */
+  reset(): void {
+    this.conversation++;
+    this.anthropicHistory = [];
+    this.openaiHistory = [];
+  }
+
+  private async sendAnthropic(text: string, system: string): Promise<string> {
     const client = this.anthropic!;
+    const conversation = this.conversation;
     const messages: Anthropic.Beta.BetaMessageParam[] = [
       ...this.anthropicHistory,
       { role: 'user', content: text },
@@ -72,7 +86,8 @@ export class ChatClient {
       response = await client.beta.messages.create({
         model: this.model,
         max_tokens: 16000,
-        system: SYSTEM_PROMPT,
+        // Cached, so follow-up questions don't pay full price for the report again.
+        system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
         messages,
         // On a safety decline, the API re-runs the request on a suitable fallback model.
         ...(useFallbacks
@@ -84,7 +99,9 @@ export class ChatClient {
     }
 
     // Only commit the turn once it succeeded, so a failed send can simply be retried.
-    this.anthropicHistory = [...messages, { role: 'assistant', content: response.content }];
+    if (conversation === this.conversation) {
+      this.anthropicHistory = [...messages, { role: 'assistant', content: response.content }];
+    }
 
     const reply = response.content
       .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === 'text')
@@ -101,7 +118,8 @@ export class ChatClient {
     return reply || '(No text in the response.)';
   }
 
-  private async sendOpenAICompatible(text: string): Promise<string> {
+  private async sendOpenAICompatible(text: string, system: string): Promise<string> {
+    const conversation = this.conversation;
     const history = [...this.openaiHistory, { role: 'user' as const, content: text }];
     let res: Response;
     try {
@@ -113,7 +131,7 @@ export class ChatClient {
         },
         body: JSON.stringify({
           model: this.model,
-          messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...history],
+          messages: [{ role: 'system', content: system }, ...history],
         }),
       });
     } catch {
@@ -133,7 +151,9 @@ export class ChatClient {
     }
 
     const reply: string = body?.choices?.[0]?.message?.content?.trim?.() ?? '';
-    this.openaiHistory = [...history, { role: 'assistant', content: reply }];
+    if (conversation === this.conversation) {
+      this.openaiHistory = [...history, { role: 'assistant', content: reply }];
+    }
     return reply || '(No text in the response.)';
   }
 }

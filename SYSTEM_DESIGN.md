@@ -136,13 +136,13 @@ flowchart TD
     EV --> ROOT["Root<br/>Sidebar · AppHeader · screens"]
 ```
 
-Navigation is in-app tab state in `App.tsx`, not URL routing. The Dashboard, Report and Audit screens stay mounted when you switch tabs, so the chat, scroll positions and running audits survive.
+Navigation is in-app tab state in `App.tsx`, not URL routing. The Dashboard, Report and Audit screens stay mounted when you switch tabs, so scroll positions and running audits survive.
 
 ### 3.2 Screens and their data sources
 
 | Sidebar tab | Screen | Reads from | Talks to |
 |---|---|---|---|
-| Dashboard | `DashboardScreen` + `src/dashboard/*` (incl. the per-team `TeamCard`) | Current Report (`useReport`); saved layout and per-card settings | AI provider (embedded chat card) |
+| Dashboard | `DashboardScreen` + `src/dashboard/*` (incl. the per-team `TeamCard`) | Current Report (`useReport`); saved layout and per-card settings | — |
 | Report | `ReportScreen` | Current Report, report history, saved original PDF | Report import (upload), export |
 | Bottlenecks | `BottlenecksScreen` | Current Report (+ engine results when present) | — |
 | Skills | `SkillsScreen` | Current Report | — |
@@ -160,7 +160,9 @@ The **header** (`AppHeader`) provides:
 - **New audit** button.
 - **Settings** and **profile**.
 
-The **dashboard** starts with the simple numbers (annual cost, hours lost per week, employees affected, upfront investment, annual savings, payback), then the top bottleneck, the most held-back teams, cost by bottleneck and the chat (`DEFAULT_LAYOUT` in `dashboard/cards.ts`). In edit mode, cards can be added, moved, resized and removed, and **Return to default** restores that layout after a confirming second tap.
+**Stella**, the chat assistant (`StellaChat`), is on every page: a button at the bottom right opens a side panel over the page (full screen below 700 px). `App.tsx` mounts it once, outside the screens, so the conversation survives closing the panel and switching tabs; it is also saved for the next visit. It opens with a fixed welcome bubble and suggested questions; the welcome is not part of the conversation sent to the AI. Without an API key, the suggested questions have pre-written answers (`chat/stellaGuide.ts`) and anything else points to Settings. Keep those answers in step with the app's pages, buttons and audit steps.
+
+The **dashboard** starts with the simple numbers (annual cost, hours lost per week, employees affected, upfront investment, annual savings, payback), then the top bottleneck, the most held-back teams and cost by bottleneck (`DEFAULT_LAYOUT` in `dashboard/cards.ts`). In edit mode, cards can be added, moved, resized and removed, and **Return to default** restores that layout after a confirming second tap.
 
 ### 3.3 How screens connect to the rest of the system
 
@@ -211,7 +213,7 @@ These modules act as the backend. They have no UI of their own; screens call the
 | **Report export** | `report/reportMarkdown.ts`, `report/pdf/writePdf.ts`, `report/exportReport.ts`, `audit/download.ts` | `Report` → PDF or Markdown: a one-page CFO brief, the issues in plain language, then an appendix of full tables that lets the file be re-imported | No |
 | **Readability check** (Simplified report) | `audit/simplify.ts`, `settings/simplifiedReport.ts`, `audit/ui/SimplifiedToggle.tsx` | A step's output, a Markdown report or a `Report` → the same, with hard-to-read prose rewritten for a non-expert | Yes |
 | **Evidence** | `evidence/EvidenceContext.tsx`, `audit/runInfo.ts`, `audit/reportCitations.ts` | Evidence IDs (`E-…`, `F3:R12`) → source records | No |
-| **Chat** | `chatClient.ts`, `components/ChatWindow.tsx` | User messages → assistant replies | Yes |
+| **Chat** (Stella) | `chatClient.ts`, `chat/stellaPrompt.ts`, `chat/stellaGuide.ts`, `components/StellaChat.tsx` | User messages + the loaded `Report` → assistant replies | Yes, except the pre-written answers |
 | **Self-checks** | `audit/selfChecks.ts` | Fixed sample inputs → pass/fail for readers, writers and the readability rewrite guard | No |
 | **AI provider detection** | `aiProvider.ts` | API key prefix → provider and endpoint | — |
 
@@ -376,7 +378,7 @@ The `ReportProvider`:
 
 - keeps the current report;
 - saves it on the device;
-- keeps a history of the last 8 reports for the report switcher, and removes one on request (`removeReport`; removing the loaded report clears it);
+- keeps a history of the last 8 reports for the report switcher, and removes one on request (`removeReport`; removing the loaded report clears it). `removals` counts removals, so Stella's conversation is erased with the report;
 - keeps a copy of the original or generated PDF for the Report tab's PDF view.
 
 ---
@@ -527,18 +529,18 @@ sequenceDiagram
 ```mermaid
 sequenceDiagram
     actor U as User
-    participant CW as Chat card (Dashboard)
+    participant CW as Stella panel
     participant CC as ChatClient
     participant AI as AI provider
 
     U->>CW: message
-    CW->>CC: send(text)
-    CC->>AI: system prompt + whole conversation so far
+    CW->>CC: send(text, system prompt)
+    CC->>AI: instructions + loaded report + whole conversation so far
     AI-->>CC: reply
     CC-->>CW: reply text (evidence IDs become chips)
 ```
 
-The chat client keeps the conversation in memory and starts a new one when the key or model changes. It does not send report data.
+The conversation is saved on the device (`chat/chatStore.ts`, the latest 100 messages) and picked up after a reload: the messages are shown again, and the answered ones are sent to the AI as the earlier conversation. Changing the key or model, pressing Clear, or removing any report (on the Report page or in Audit history) starts a new one and deletes the saved copy. Switching or replacing the report does not. `stellaPrompt.ts` builds the system prompt: fixed instructions, the guide answers, and the whole loaded report as JSON, **including any names in it**. The panel says so under the message box. A report over 200,000 characters drops its bulkiest supporting records first (source event lists, then evidence text, then audit and engine details), and the prompt says what was left out. Stella can end a reply with a marker such as `[[open:solutions]]`; `readReply` (`stellaGuide.ts`) removes it from the text and shows a button that opens the page (two at most, only pages in `PAGE_BUTTONS`). With Anthropic, the system prompt is cached, so follow-up questions cost less.
 
 ---
 
@@ -569,7 +571,7 @@ Common behavior (`modelClient.ts`):
 | Demo prompt and sample data; date-column question | Demo audit |
 | Report text plus the JSON schema | Importing a report in another layout; after a full audit only if Step 10 produced no report; after a demo audit |
 | Prose from step outputs (name words replaced by `[name]`) or from the report, for a plain-language check | Full or demo audit with Simplified report |
-| Chat messages | Chat |
+| Chat messages and the full loaded report, including any names in it | Chat with Stella |
 
 ### 7.2 Google (web only)
 
@@ -599,6 +601,7 @@ Nothing is stored on a Starstell server. Everything below lives on the user's de
 | Original / generated report PDF | IndexedDB `starstell` → `files` → `report.pdf` | `starstell-report.pdf` | `pdfStore` |
 | Paused-audit checkpoint (AI replies) | IndexedDB `starstell` → `files` → `audit.checkpoint` | `starstell-audit-checkpoint.json` | `checkpointStore` |
 | Dashboard layout | localStorage `starstell.dashboard.v2` | Secure store | `dashboard/cards.ts` |
+| Conversation with Stella | localStorage `starstell.chat` | `starstell-chat.json` | `chat/chatStore.ts` |
 | Dashboard card settings | localStorage `starstell.cardSettings` | `starstell-card-settings.json` | `dashboard/cardSettings.ts` |
 | Simplified report setting | localStorage `starstell.simplifiedReport` | Secure store | `settings/simplifiedReport.ts` |
 | Solution decisions (Approve/Defer) | localStorage `starstell.solutionDecisions.v1` | Secure store | `solutions/useDecisions.ts` |
@@ -655,6 +658,7 @@ flowchart LR
   - Only Step 1 of the full audit sees real identifiers. Its field-map prompt sees the first 15 records of each file; its identity prompt sees only the distinct identifier values.
   - Every later prompt uses person IDs. The Simplified report's readability check in the full audit sends only text that is saved with the results, with any word of a known name replaced by `[name]`. In the demo it sends the demo's own report, which the demo prompt tells the AI to write without names.
   - The engine reports only team-level totals.
+  - **Exception, chat:** Stella sends the whole loaded report to the AI provider with each message, unscrubbed. That includes names in an imported report, the records an audit cites, and the engine's identity reviews (below). This also applies to a report from the engine, which itself uses no AI.
   - Team timelines keep only team totals, and leave out teams under 5 people.
   - Audit results saved to Drive use person IDs and team names. Step 1's model-written notes, file names and unreadable replies are scrubbed or withheld (see 4.1).
   - **Exception, engine:** the engine's `borderline_identity_reviews` keep the raw actor value (for example an email), so an admin can confirm uncertain matches. It is in the engine result saved with the report and uploaded as `engine_result.json`.

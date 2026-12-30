@@ -489,7 +489,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: SIDE_PADDING,
     paddingTop: 24,
-    paddingBottom: 40,
+    paddingBottom: 92,
   },
   // Cards are absolutely positioned on the grid; its height is set from the rows used.
   grid: { position: 'relative' },

@@ -230,7 +230,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: SIDE_PADDING,
     paddingTop: 24,
-    paddingBottom: 40,
+    paddingBottom: 92,
   },
   kpis: { flexDirection: 'row', flexWrap: 'wrap', gap: 16, marginBottom: 16 },
   body: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20 },

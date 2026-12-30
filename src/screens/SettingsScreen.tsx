@@ -370,7 +370,7 @@ const styles = StyleSheet.create({
   scroll: {
     paddingHorizontal: 16,
     paddingTop: 24,
-    paddingBottom: 32,
+    paddingBottom: 92,
     width: '100%',
     maxWidth: FORM_MAX_WIDTH,
     alignSelf: 'center',

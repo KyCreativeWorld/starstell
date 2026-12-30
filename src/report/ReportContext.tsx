@@ -24,6 +24,8 @@ interface ReportContextValue {
   switchReport: (id: string) => Promise<void>;
   /** Deletes one audit from the history; if it is the loaded one, the report is cleared too. */
   removeReport: (id: string) => void;
+  /** Goes up each time the user removes a report, so what was said about it can be erased too. */
+  removals: number;
 }
 
 const ReportContext = createContext<ReportContextValue | null>(null);
@@ -32,6 +34,7 @@ export function ReportProvider({ children }: { children: React.ReactNode }) {
   const [report, setReportState] = useState<Report | null>(null);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [removals, setRemovals] = useState(0);
 
   useEffect(() => {
     Promise.all([loadSavedReport(), loadHistory()]).then(([r, h]) => {
@@ -59,6 +62,7 @@ export function ReportProvider({ children }: { children: React.ReactNode }) {
       report,
       loaded,
       history,
+      removals,
       setReport: (r) => {
         setReportState(r);
         saveReport(r);
@@ -75,8 +79,10 @@ export function ReportProvider({ children }: { children: React.ReactNode }) {
         }
         setReportState(null);
         clearSavedReport();
+        setRemovals((n) => n + 1);
       },
       removeReport: (id) => {
+        setRemovals((n) => n + 1);
         if (report && reportId(report) === id) {
           setReportState(null);
           clearSavedReport();
@@ -97,7 +103,7 @@ export function ReportProvider({ children }: { children: React.ReactNode }) {
         remember(entry.report);
       },
     };
-  }, [report, loaded, history]);
+  }, [report, loaded, history, removals]);
 
   return <ReportContext.Provider value={value}>{children}</ReportContext.Provider>;
 }

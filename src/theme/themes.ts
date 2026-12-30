@@ -37,7 +37,7 @@ export interface Theme {
     glassHighlight: string;
     /** Diagonal sheen laid over glass windows (CSS gradient). */
     glassSheen: string;
-    /** More opaque glass for large panels (chat window). */
+    /** More opaque glass for large panels (Stella's chat panel). */
     panel: string;
     /** Near-opaque fill for popup menus. */
     menu: string;

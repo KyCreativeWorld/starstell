@@ -407,7 +407,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     zIndex: 7,
     left: 14,
-    right: 14,
+    right: 90, // clear of Stella's chat button
     bottom: 12,
     height: 40,
     flexDirection: 'row',

@@ -32,7 +32,6 @@ export type CardId =
   | 'topBottleneck'
   | 'quickWins'
   | 'reportInfo'
-  | 'chat'
   | 'employeeTeam'
   | 'notes'
   | 'netValue'
@@ -94,7 +93,6 @@ export const CARDS: CardDef[] = [
   { id: 'topBottleneck', title: 'Top bottleneck', description: 'The costliest bottleneck', size: '2x1' },
   { id: 'quickWins', title: 'Quick wins', description: 'Bottlenecks that are easiest to fix', size: '2x2' },
   { id: 'reportInfo', title: 'Report', description: 'Client, date and who prepared it', size: '2x1' },
-  { id: 'chat', title: 'Ask Starstell', description: 'Chat with the Starstell assistant', size: '4x4' },
   // Id kept from the earlier Employee data cards so saved dashboards keep their Team cards.
   { id: 'employeeTeam', title: 'Team', description: "One team's hours lost, people affected, bottlenecks and where its hours go", size: '4x2', category: 'employees', repeatable: true },
   { id: 'notes', title: 'Notes', description: 'A text box for your own notes, in any size', size: '2x2', category: 'other', repeatable: true, resizable: true },
@@ -126,7 +124,7 @@ export function sizeOfCard(key: LayoutKey, saved: Record<string, unknown> | unde
 /**
  * The starting dashboard: the simple numbers first (cost, hours, people, then
  * what the fix costs, saves and how fast it pays back), then the biggest
- * problem, the teams held back most, the costliest problems, and the chat.
+ * problem, the teams held back most and the costliest problems.
  * On a 4-column grid the eight tiles fill two rows; on 2 columns, four.
  */
 export const DEFAULT_LAYOUT: LayoutKey[] = [
@@ -139,7 +137,6 @@ export const DEFAULT_LAYOUT: LayoutKey[] = [
   'topBottleneck',
   'teams',
   'costByBottleneck',
-  'chat',
 ];
 
 function isLayoutKey(v: unknown): v is LayoutKey {

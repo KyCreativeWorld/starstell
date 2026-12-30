@@ -857,7 +857,7 @@ const styles = StyleSheet.create({
   canvas: { position: 'absolute', left: 0, top: 0 },
   controls: {
     position: 'absolute',
-    right: 14,
+    right: 90, // clear of Stella's chat button
     bottom: 14,
     zIndex: 60,
     flexDirection: 'row',

@@ -189,7 +189,10 @@ export function ReportScreen({
       }}
       onClose={() => setSelection(null)}
       onReplace={choosePdf}
-      onRemove={clearReport}
+      onRemove={() => {
+        clearReport();
+        toast('Report removed');
+      }}
       busy={busy}
       reading={reading}
       error={error}

@@ -31,8 +31,8 @@ When a chosen card needs data the app doesn't produce yet, the card still shows.
 ## Pages
 | Page | Decision |
 |---|---|
-| Dashboard | **Keep the editable card grid**, but start new users with the **example's arrangement**: KPI row, executive summary, lifecycle map, ROI ranges, cost bars, chat. Its pieces become new card types |
-| Chat (Ask Starstell) | Add **quick-question chips** and **clickable evidence IDs** |
+| Dashboard | **Keep the editable card grid**, but start new users with the **example's arrangement**: KPI row, executive summary, lifecycle map, ROI ranges, cost bars. Its pieces become new card types |
+| Chat (Stella) | A **button at the bottom right** of every page opens a **side panel over the page**; it replaced the dashboard's Ask Starstell card. Starts with a **welcome bubble** and **suggested questions**, keeps **clickable evidence IDs**, reads the **full loaded report** (names included), and gives **built-in answers** when there is no API key |
 | Report | **Keep the current page**, and add the download buttons to the title row |
 | Bottlenecks | **Table instead of the list** (hover rows), **alert cards on top**, and a **score heat-map grid** with red outlines on vetoed cells |
 | Solutions | **Filter pills** (All / AI pilots / Process / Deferred), **Approve / Defer** on each solution, and a **90-day roadmap** card |

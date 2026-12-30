@@ -123,7 +123,7 @@ function Row({ cells, head }: { cells: string[]; head?: boolean }) {
 }
 
 const styles = StyleSheet.create({
-  scroll: { width: '100%', maxWidth: PAGE_MAX_WIDTH, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 24, paddingBottom: 40 },
+  scroll: { width: '100%', maxWidth: PAGE_MAX_WIDTH, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 24, paddingBottom: 92 },
   card: { marginBottom: 16, gap: 10 },
   cardTitle: { fontFamily: fonts.body, fontSize: 16, fontWeight: '700' },
   na: { fontFamily: fonts.body, fontSize: 14 },

@@ -75,6 +75,11 @@ export function AuditHistoryPage({ onStartAudit, onOpenReport }: { onStartAudit:
                       .filter(Boolean)
                       .join(' · ')}
                   </Text>
+                  {confirmId === e.id ? (
+                    <Text accessibilityLiveRegion="polite" style={[styles.detail, { color: c.text }]}>
+                      Remove this report? This also erases your conversation with Stella.
+                    </Text>
+                  ) : null}
                 </View>
                 <View style={styles.actions}>
                   {confirmId === e.id ? (
@@ -128,9 +133,10 @@ export function AuditHistoryPage({ onStartAudit, onOpenReport }: { onStartAudit:
 
 const styles = StyleSheet.create({
   list: { gap: 12 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 16, paddingVertical: 16 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 16, paddingVertical: 16 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  main: { flex: 1, gap: 4, minWidth: 0 },
+  // Too narrow for this beside the buttons (phones): the buttons wrap below.
+  main: { flexGrow: 1, flexShrink: 1, flexBasis: 220, gap: 4, minWidth: 0 },
   badges: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 2 },
   title: { fontFamily: fonts.body, fontSize: 16, fontWeight: '700' },
   detail: { fontFamily: fonts.body, fontSize: 13 },

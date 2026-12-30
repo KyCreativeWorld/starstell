@@ -3,7 +3,7 @@ import { fonts } from '../../theme/themes';
 import { PAGE_MAX_WIDTH } from '../../components/PageHeader';
 
 export const auditPageStyles = StyleSheet.create({
-  scroll: { width: '100%', maxWidth: PAGE_MAX_WIDTH, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 24, paddingBottom: 40 },
+  scroll: { width: '100%', maxWidth: PAGE_MAX_WIDTH, alignSelf: 'center', paddingHorizontal: 16, paddingTop: 24, paddingBottom: 92 },
   card: { marginBottom: 16, gap: 10 },
   cardTitle: { fontFamily: fonts.body, fontSize: 16, fontWeight: '700' },
   cardSub: { fontFamily: fonts.body, fontSize: 13, marginTop: -6 },

@@ -1,7 +1,7 @@
 import React from 'react';
 import Svg, { Circle, Path, Rect } from 'react-native-svg';
 
-export type IconName = 'dashboard' | 'report' | 'solutions' | 'settings' | 'search' | 'user' | 'close' | 'palette' | 'bottleneck' | 'chevron' | 'audit' | 'folder' | 'people' | 'timeline';
+export type IconName = 'dashboard' | 'report' | 'solutions' | 'settings' | 'search' | 'user' | 'close' | 'palette' | 'bottleneck' | 'chevron' | 'audit' | 'folder' | 'people' | 'timeline' | 'stella';
 
 /** Simple line icons (24×24 grid, 1.8px stroke). */
 export function Icon({ name, size = 20, color }: { name: IconName; size?: number; color: string }) {
@@ -73,6 +73,12 @@ export function Icon({ name, size = 20, color }: { name: IconName; size?: number
         <Path d="M3.5 7A1.5 1.5 0 0 1 5 5.5h4.2l2 2.2H19A1.5 1.5 0 0 1 20.5 9.2V17A1.5 1.5 0 0 1 19 18.5H5A1.5 1.5 0 0 1 3.5 17z" {...stroke} />
       ) : name === 'chevron' ? (
         <Path d="M9.5 6l6 6-6 6" {...stroke} />
+      ) : name === 'stella' ? (
+        // A speech bubble with a four-pointed star.
+        <>
+          <Path d="M6 3.5h12A2.5 2.5 0 0 1 20.5 6v9a2.5 2.5 0 0 1-2.5 2.5h-6L7.5 21v-3.5H6A2.5 2.5 0 0 1 3.5 15V6A2.5 2.5 0 0 1 6 3.5z" {...stroke} />
+          <Path d="M12 6.3c.5 2.7 1.5 3.7 4.2 4.2-2.7.5-3.7 1.5-4.2 4.2-.5-2.7-1.5-3.7-4.2-4.2 2.7-.5 3.7-1.5 4.2-4.2z" fill={color} />
+        </>
       ) : name === 'close' ? (
         <Path d="M6 6l12 12M18 6L6 18" {...stroke} />
       ) : (

@@ -396,7 +396,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: SIDE_PADDING,
     paddingTop: 24,
-    paddingBottom: 40,
+    paddingBottom: 92,
   },
   body: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20 },
   kpis: { flexDirection: 'row', flexWrap: 'wrap', gap: GAP, marginBottom: GAP },

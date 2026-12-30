@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { useTheme } from '../theme/ThemeContext';
 import { fonts, SQUARE } from '../theme/themes';
@@ -45,6 +45,9 @@ export function ReportSidebar({
   const c = theme.colors;
   const title = report.client ?? report.title ?? report.fileName.replace(/\.(pdf|md|markdown)$/i, '');
   const subtitle = [report.client && report.title !== report.client ? report.title : undefined, report.reportDate].filter(Boolean).join(' · ');
+  // Tied to the report, so switching to another one cancels it.
+  const [confirmFor, setConfirmFor] = useState<Report | null>(null);
+  const confirming = confirmFor === report;
   const byId = new Map(report.bottlenecks.map((b) => [b.id, b]));
   const set = (patch: Partial<ReportFilters>) => onChangeFilters({ ...filters, ...patch });
 
@@ -83,15 +86,34 @@ export function ReportSidebar({
       </View>
       {subtitle ? <Text style={[styles.small, { color: c.mutedText }]}>{subtitle}</Text> : null}
       <View style={styles.buttons}>
-        <GlassButton
-          label={reading ? 'Reading…' : 'Replace'}
-          variant="ghost"
-          onPress={onReplace}
-          loading={busy}
-          style={styles.button}
-        />
-        <GlassButton label="Remove" variant="ghost" onPress={onRemove} style={styles.button} />
+        {confirming ? (
+          <>
+            <GlassButton
+              label="Confirm"
+              onPress={onRemove}
+              style={styles.button}
+              accessibilityLabel={`Confirm removing ${title}`}
+            />
+            <GlassButton label="Cancel" variant="ghost" onPress={() => setConfirmFor(null)} style={styles.button} />
+          </>
+        ) : (
+          <>
+            <GlassButton
+              label={reading ? 'Reading…' : 'Replace'}
+              variant="ghost"
+              onPress={onReplace}
+              loading={busy}
+              style={styles.button}
+            />
+            <GlassButton label="Remove" variant="ghost" onPress={() => setConfirmFor(report)} style={styles.button} />
+          </>
+        )}
       </View>
+      {confirming ? (
+        <Text accessibilityLiveRegion="polite" style={[styles.small, { color: c.mutedText, marginTop: 8 }]}>
+          Remove this report? This also erases your conversation with Stella.
+        </Text>
+      ) : null}
       {error ? <Text style={[styles.small, { color: c.danger, marginTop: 8 }]}>{error}</Text> : null}
 
       {/* Summary */}
