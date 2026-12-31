@@ -6,7 +6,7 @@ import { fonts, SQUARE } from '../theme/themes';
 import { Icon, type IconName } from './Icon';
 import { AUDIT_PAGES, type AuditPage } from '../audit/auditPages';
 
-// Two stars on a pale rounded tile; the corners are transparent, so the sidebar color shows there.
+// Two stars on a dark teal rounded tile; the corners are transparent, so the sidebar color shows there.
 const LOGO = require('../../assets/logo/starstell-256.png');
 
 export type TabName = 'home' | 'report' | 'bottlenecks' | 'skills' | 'timelines' | 'solutions' | 'audit' | 'settings';
