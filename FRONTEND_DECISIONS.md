@@ -9,7 +9,7 @@ When a chosen card needs data the app doesn't produce yet, the card still shows.
 ## App shell
 | Part | Decision |
 |---|---|
-| Sidebar home button | The logo: two white stars on a dark teal rounded tile (it replaced the star with an "S"; old files are in `assets/archive`) |
+| Sidebar home button | Keep the star logo (not the Didot "S") |
 | Tabs | Use the example's tabs: **Skills** replaces Employees. Audit sub-pages are **New audit / History / Evidence / Evaluation** |
 | Demo audit | Becomes a **Demo mode toggle on New audit** (no longer its own page) |
 | Employees content | **Replaced** by the Skills page: team-level only, no per-person pages |
